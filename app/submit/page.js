@@ -363,6 +363,13 @@ export default function SubmitClaimPage() {
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const targetDraftId = urlParams ? (urlParams.get('draftId') || urlParams.get('id')) : null;
 
+    // หากเปิดมาจากปุ่มแก้ไขร่าง ให้ตั้งสถานะ Draft ทันทีป้องกันฟอร์มว่างหรือถูกส่งเป็นคำร้องใหม่
+    if (targetDraftId) {
+      setIsEditingDraft(true);
+      setEditingDraftId(targetDraftId);
+      setLoadingDraft(true);
+    }
+
     // โหลด session ผู้ใช้งานจริงและรายการหน่วยพร้อมกัน ป้องกัน Race Condition ที่ทำให้สังกัดถูกเขียนทับ
     const sessionPromise = fetch('/api/auth/session', { cache: 'no-store' })
       .then((res) => res.json())
@@ -379,25 +386,45 @@ export default function SubmitClaimPage() {
       })
       .catch(() => activeUser);
 
-    Promise.all([sessionPromise, loadUnits()]).then(([resolvedUser, fetchedUnits]) => {
-      if (cancelled) return;
-      const effectiveUser = resolvedUser || activeUser;
-      const list = fetchedUnits && fetchedUnits.length > 0 ? fetchedUnits : INITIAL_MILITARY_UNITS;
+    if (targetDraftId) {
+      // โหลดแบบร่างทันทีควบคู่กับรายการหน่วย (ไม่ต้องรอ 860+ หน่วยเสร็จก่อนจึงเริ่มโหลดร่าง)
+      Promise.all([
+        sessionPromise.then((resolvedUser) => {
+          if (cancelled) return null;
+          return loadDraftClaim(targetDraftId, resolvedUser || activeUser, INITIAL_MILITARY_UNITS);
+        }),
+        loadUnits()
+      ]).then(([loadedClaim, fetchedUnits]) => {
+        if (cancelled) return;
+        const list = fetchedUnits && fetchedUnits.length > 0 ? fetchedUnits : INITIAL_MILITARY_UNITS;
+        if (loadedClaim) {
+          const savedUnitId = loadedClaim.unitId || loadedClaim.unitLevel3Id || loadedClaim.unitLevel2Id || loadedClaim.unitLevel1Id || '';
+          resolveInitialUnitHierarchy(savedUnitId, list, {
+            preserveSubUnit: loadedClaim.subUnitName || '',
+            fallbackUnitName: loadedClaim.unitName || '',
+            fallbackUnitPath: loadedClaim.unitPath || '',
+            fallbackL1: loadedClaim.unitLevel1Id || '',
+            fallbackL2: loadedClaim.unitLevel2Id || '',
+            fallbackL3: loadedClaim.unitLevel3Id || '',
+            allowDefaultFallback: false
+          });
+        }
+      });
+    } else {
+      Promise.all([sessionPromise, loadUnits()]).then(([resolvedUser, fetchedUnits]) => {
+        if (cancelled) return;
+        const effectiveUser = resolvedUser || activeUser;
+        const list = fetchedUnits && fetchedUnits.length > 0 ? fetchedUnits : INITIAL_MILITARY_UNITS;
 
-      // กรณีเปิดแก้ไขแบบร่าง (?draftId=...) ให้ยึดสังกัดที่บันทึกไว้ในแบบร่างเสมอ ห้ามรีเซ็ตเป็น พล.ร.9
-      if (targetDraftId) {
-        loadDraftClaim(targetDraftId, effectiveUser, list);
-        return;
-      }
-
-      // กรณีสร้างคำร้องใหม่ ให้ผูกสังกัดตามสิทธิ์ผู้ใช้งานที่ล็อกอินจริง
-      if (effectiveUser?.unitId || effectiveUser?.unitName) {
-        resolveInitialUnitHierarchy(effectiveUser.unitId || '', list, {
-          fallbackUnitName: effectiveUser.unitName || '',
-          allowDefaultFallback: false
-        });
-      }
-    });
+        // กรณีสร้างคำร้องใหม่ ให้ผูกสังกัดตามสิทธิ์ผู้ใช้งานที่ล็อกอินจริง
+        if (effectiveUser?.unitId || effectiveUser?.unitName) {
+          resolveInitialUnitHierarchy(effectiveUser.unitId || '', list, {
+            fallbackUnitName: effectiveUser.unitName || '',
+            allowDefaultFallback: false
+          });
+        }
+      });
+    }
 
     const handleFocus = () => loadUnits();
     const handleAuthChange = () => {
@@ -425,9 +452,13 @@ export default function SubmitClaimPage() {
   const loadDraftClaim = async (draftId, user, unitsList = allUnits) => {
     setLoadingDraft(true);
     try {
-      const queryParams = new URLSearchParams({ includeFiles: '1' });
+      // โหลดแบบร่างโหมด Lightweight (<30ms ไม่ดึง Base64 ขนาดใหญ่มาให้ช้าหรือ Timeout)
+      // ไฟล์แนบเดิมจะถูกคงไว้ที่เซิร์ฟเวอร์อัตโนมัติ และกดพรีวิวรายข้อแบบ On-Demand ผ่าน /api/claims/[id]/document
+      const queryParams = new URLSearchParams();
       if (user?.id) queryParams.set('userId', user.id);
-      const res = await fetch(`/api/claims/${draftId}?${queryParams.toString()}`, {
+      const qs = queryParams.toString();
+      const res = await fetch(`/api/claims/${encodeURIComponent(draftId)}${qs ? `?${qs}` : ''}`, {
+        cache: 'no-store',
         credentials: 'include',
         headers: user?.id ? { 'x-user-id': user.id } : {}
       });
@@ -506,7 +537,7 @@ export default function SubmitClaimPage() {
 
       setSubUnitName(savedSubUnit);
 
-      // นำไฟล์เอกสารที่เคยแนบไว้กลับมาใส่ใน state
+      // นำไฟล์เอกสารที่เคยแนบไว้กลับมาใส่ใน state (คงสถานะ hasFileData เพื่อพรีวิว On-Demand และไม่ส่ง Base64 ซ้ำตอน PUT)
       if (Array.isArray(c.documents) && c.documents.length > 0) {
         setAttachedDocs((prev) =>
           prev.map((docDef) => {
@@ -518,6 +549,7 @@ export default function SubmitClaimPage() {
                 fileName: found.fileName,
                 fileUrl: found.fileUrl,
                 fileData: found.fileData || null,
+                hasFileData: Boolean(found.hasFileData || found.fileData),
                 fileSize: found.fileSize || 0,
                 status: found.status || 'PENDING',
                 comment: found.comment || ''
@@ -538,9 +570,11 @@ export default function SubmitClaimPage() {
         fallbackL3: c.unitLevel3Id || '',
         allowDefaultFallback: false
       });
+      return c;
     } catch (err) {
       console.error(err);
       setErrorMsg('เกิดข้อผิดพลาดในการโหลดแบบร่าง: ' + err.message);
+      return null;
     } finally {
       setLoadingDraft(false);
     }
@@ -958,6 +992,13 @@ export default function SubmitClaimPage() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+    } else if (editingDraftId && doc.uploaded && doc.index) {
+      const a = document.createElement('a');
+      a.href = `/api/claims/${encodeURIComponent(editingDraftId)}/document?docIndex=${doc.index}&download=1`;
+      a.download = doc.fileName || `${doc.name || 'document'}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
     } else {
       const content = `เอกสารแนบทางราชการ กองทัพบก\nเอกสาร: ${doc.name || doc.title}\nไฟล์แนบ: ${doc.fileName || 'doc_attached.pdf'}\nผู้เสนอเรื่อง: ${currentUserDisplayName} (${currentUserUnitName})\nกำลังพล: ${formData.casualtyRank} ${formData.casualtyFirstName} ${formData.casualtyLastName}\nสังกัด: ${formData.unitName}`;
       const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -969,6 +1010,18 @@ export default function SubmitClaimPage() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+    }
+  };
+
+  const parseJsonSafe = async (res) => {
+    if (res.status === 413) {
+      throw new Error('ขนาดไฟล์แนบรวมใหญ่เกินขีดจำกัดของเซิร์ฟเวอร์ (413) กรุณาลดขนาดไฟล์หรือบันทึกทีละส่วน');
+    }
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`);
     }
   };
 
@@ -1052,7 +1105,7 @@ export default function SubmitClaimPage() {
             submitNow: false
           })
         });
-        resData = await res.json();
+        resData = await parseJsonSafe(res);
       } else {
         res = await fetch('/api/claims', {
           method: 'POST',
@@ -1064,12 +1117,17 @@ export default function SubmitClaimPage() {
             isDraft: true
           })
         });
-        resData = await res.json();
+        resData = await parseJsonSafe(res);
       }
 
       if (!res.ok || !resData.success) {
         throw new Error(resData.message || 'เกิดข้อผิดพลาดในการบันทึกแบบร่าง');
       }
+
+      // เคลียร์ Base64 ที่ส่งขึ้นเซิร์ฟเวอร์แล้วออกจากหน่วยความจำฝั่ง Client เพื่อไม่ให้ส่งซ้ำในการบันทึก/ส่งเรื่องครั้งถัดไป
+      setAttachedDocs((prev) =>
+        prev.map((d) => (d.uploaded && d.fileData ? { ...d, fileData: null, hasFileData: true } : d))
+      );
 
       const savedClaim = resData.claim;
       const wasUpdate = Boolean(isEditingDraft && editingDraftId);
@@ -1344,7 +1402,7 @@ export default function SubmitClaimPage() {
             submitNow: true
           })
         });
-        resData = await res.json();
+        resData = await parseJsonSafe(res);
       } else {
         res = await fetch('/api/claims', {
           method: 'POST',
@@ -1356,7 +1414,7 @@ export default function SubmitClaimPage() {
             isDraft: false
           })
         });
-        resData = await res.json();
+        resData = await parseJsonSafe(res);
       }
 
       if (!res.ok || !resData.success) {
@@ -1381,9 +1439,10 @@ export default function SubmitClaimPage() {
         ref: resData.claim.trackingCode
       });
 
+      router.refresh();
       setTimeout(() => {
-        router.push(`/claims/${resData.claim.id}`);
-      }, 2000);
+        router.push(wasDraft ? '/claims' : `/claims/${resData.claim.id}`);
+      }, 1800);
     } catch (err) {
       failValidation(err.message || 'เกิดข้อผิดพลาดในการส่งเรื่อง');
     } finally {
@@ -3339,8 +3398,9 @@ export default function SubmitClaimPage() {
                 doc={previewDoc} 
                 claim={{
                   ...formData,
+                  id: editingDraftId || undefined,
                   compensationAmount: formData.claimType === 'HIGH_RISK' ? 300000 : 60000,
-                  trackingCode: 'แบบร่างคำร้อง ทบ.'
+                  trackingCode: draftTrackingCode || 'แบบร่างคำร้อง ทบ.'
                 }} 
                 onDownload={handleDownloadDoc} 
               />
