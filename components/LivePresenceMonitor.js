@@ -21,7 +21,9 @@ import {
   Clock,
   ChevronLeft,
   ChevronRight,
-  ExternalLink
+  ExternalLink,
+  BarChart3,
+  Calendar
 } from 'lucide-react';
 import { getSocketClient } from '@/lib/socket-client';
 
@@ -347,6 +349,15 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
     countriesCount: 0
   };
   const selfInfo = data?.self || null;
+  const visitStats = data?.visitStats || {
+    totalVisits: 0,
+    todayVisits: 0,
+    monthVisits: 0,
+    yearVisits: 0,
+    todayLabel: 'วันนี้',
+    monthLabel: 'เดือนนี้',
+    yearLabel: 'ปีนี้'
+  };
   const onlineUsers = data?.onlineUsers || [];
   const onlineGuests = data?.onlineGuests || [];
   const activeUnits = data?.activeUnits || [];
@@ -508,6 +519,102 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
             <span style={{ fontSize: '12px', fontWeight: 500, color: hasSecurityAlert ? '#fca5a5' : '#cbd5e1' }}>
               {summary.highThreatBotsCount > 0 ? `(เสี่ยงสูง ${summary.highThreatBotsCount})` : 'รายการ'}
             </span>
+          </div>
+        </div>
+      </div>
+
+      {/* แถบสถิติผู้เข้าใช้งานรวมสะสม / วันนี้ (ต่อวัน) / เดือนนี้ (ต่อเดือน) / ปีนี้ (ต่อปี) */}
+      <div style={{
+        padding: '12px 14px',
+        borderRadius: '10px',
+        background: 'rgba(15, 23, 42, 0.45)',
+        border: '1px solid rgba(56, 189, 248, 0.22)',
+        marginBottom: '14px'
+      }}>
+        <div style={{
+          fontSize: '12px',
+          fontWeight: 700,
+          color: 'var(--cyan-accent)',
+          marginBottom: '10px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '6px'
+        }}>
+          <BarChart3 size={14} />
+          <span>สถิติผู้เข้าใช้งานระบบ (รวมสะสม • รายวัน • รายเดือน • รายปี)</span>
+        </div>
+
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+          gap: '10px'
+        }}>
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: '8px',
+            background: 'rgba(20, 184, 166, 0.1)',
+            border: '1px solid rgba(20, 184, 166, 0.28)'
+          }}>
+            <div style={{ fontSize: '11px', color: '#99f6e4', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <Users size={12} />
+              <span>ผู้เข้าใช้งานรวมสะสม</span>
+            </div>
+            <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff', marginTop: '3px' }}>
+              {Number(visitStats.totalVisits || 0).toLocaleString('th-TH')}{' '}
+              <span style={{ fontSize: '11px', fontWeight: 500, color: '#a7f3d0' }}>ครั้ง</span>
+            </div>
+            <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '2px' }}>ยอดสะสมทั้งหมด</div>
+          </div>
+
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: '8px',
+            background: 'rgba(56, 189, 248, 0.1)',
+            border: '1px solid rgba(56, 189, 248, 0.28)'
+          }}>
+            <div style={{ fontSize: '11px', color: '#bae6fd', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <Calendar size={12} />
+              <span>ผู้ใช้งานวันนี้ (ต่อวัน)</span>
+            </div>
+            <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff', marginTop: '3px' }}>
+              {Number(visitStats.todayVisits || 0).toLocaleString('th-TH')}{' '}
+              <span style={{ fontSize: '11px', fontWeight: 500, color: '#7dd3fc' }}>ครั้ง</span>
+            </div>
+            <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '2px' }}>{visitStats.todayLabel || 'วันนี้'}</div>
+          </div>
+
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: '8px',
+            background: 'rgba(99, 102, 241, 0.12)',
+            border: '1px solid rgba(129, 140, 248, 0.3)'
+          }}>
+            <div style={{ fontSize: '11px', color: '#c7d2fe', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <Calendar size={12} />
+              <span>ผู้ใช้งานต่อเดือน</span>
+            </div>
+            <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff', marginTop: '3px' }}>
+              {Number(visitStats.monthVisits || 0).toLocaleString('th-TH')}{' '}
+              <span style={{ fontSize: '11px', fontWeight: 500, color: '#a5b4fc' }}>ครั้ง</span>
+            </div>
+            <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '2px' }}>{visitStats.monthLabel || 'เดือนนี้'}</div>
+          </div>
+
+          <div style={{
+            padding: '10px 12px',
+            borderRadius: '8px',
+            background: 'rgba(212, 175, 55, 0.1)',
+            border: '1px solid rgba(212, 175, 55, 0.3)'
+          }}>
+            <div style={{ fontSize: '11px', color: '#fde68a', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <Calendar size={12} />
+              <span>ผู้ใช้งานต่อปี</span>
+            </div>
+            <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff', marginTop: '3px' }}>
+              {Number(visitStats.yearVisits || 0).toLocaleString('th-TH')}{' '}
+              <span style={{ fontSize: '11px', fontWeight: 500, color: '#fcd34d' }}>ครั้ง</span>
+            </div>
+            <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '2px' }}>{visitStats.yearLabel || 'ปีนี้'}</div>
           </div>
         </div>
       </div>

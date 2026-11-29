@@ -63,6 +63,7 @@ export async function GET(request) {
         success: true,
         isAdmin,
         self: buildSelfInfo(clientInfo, selfRecord, isAdmin),
+        visitStats: db.getVisitStatistics(),
         ...snapshot
       },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -104,6 +105,17 @@ export async function POST(request) {
       clientInfo
     });
 
+    // บันทึกสถิติผู้เข้าใช้งานสะสม (นับ 1 ครั้งต่อ 1 เซสชันผู้ใช้งานจริง ไม่นับ Bot และไม่นับซ้ำทุก Heartbeat)
+    if (selfRecord.isNewSession && !clientInfo.isBot) {
+      db.recordVisitLog({
+        visitorId: selfRecord.sessionId,
+        userRole: user?.role || 'GUEST',
+        path,
+        maskedIp: maskIpAddress(clientInfo.ip),
+        device: clientInfo.device
+      });
+    }
+
     const snapshot = presenceStore.getSnapshot({
       isAdmin,
       currentSessionId: selfRecord.sessionId
@@ -115,6 +127,7 @@ export async function POST(request) {
         isAdmin,
         sessionId: selfRecord.sessionId,
         self: buildSelfInfo(clientInfo, selfRecord, isAdmin),
+        visitStats: db.getVisitStatistics(),
         ...snapshot
       },
       { headers: { 'Cache-Control': 'no-store' } }
