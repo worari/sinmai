@@ -1538,7 +1538,7 @@ export default function SubmitClaimPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         
         {/* Section 1: ข้อมูลการเสนอเรื่อง & สังกัด */}
         <div className="glass-panel" style={{ padding: '24px', marginBottom: '24px' }}>
@@ -1660,8 +1660,8 @@ export default function SubmitClaimPage() {
                   className="form-select"
                   value={level1Id}
                   onChange={(e) => handleLevel1Change(e.target.value)}
-                  required
                 >
+                  <option value="">-- เลือกระดับ ทบ. / กองทัพภาค --</option>
                   {getLevel1Units(allUnits).map((u) => (
                     <option key={u.id} value={u.id}>
                       [{u.code || u.shortName}] {u.name}

@@ -559,13 +559,15 @@ export default function ClaimsListPage() {
     setSavingEdit(true);
     try {
       const compensationAmount = editFormData.claimType === 'HIGH_RISK' ? 300000 : 60000;
+      const { documents: _omitSummaryDocs, ...restSelectedClaim } = selectedClaimForEdit;
       const res = await fetch(`/api/claims/${selectedClaimForEdit.id}`, {
         method: 'PUT',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: currentUser?.id,
           claimData: {
-            ...selectedClaimForEdit,
+            ...restSelectedClaim,
             ...editFormData,
             compensationAmount,
             deathCertificateCause: editFormData.lossType === 'DECEASED' ? editFormData.lossSpecificCause : '',
