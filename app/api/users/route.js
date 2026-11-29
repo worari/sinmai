@@ -75,9 +75,11 @@ export async function POST(request) {
       status: status || 'APPROVED',
       isActive: status !== 'SUSPENDED' && status !== 'PENDING',
       ip: currentAdmin.ip,
-      device: currentAdmin.device
+      device: currentAdmin.device,
+      _deferPersist: true
     }, currentAdmin);
-    await db.flush();
+    delete newUser._deferPersist;
+    await db.persistUserFast(newUser, db._lastActivityLog);
 
     const { password: _, ...safeUser } = newUser;
     return NextResponse.json({
@@ -138,8 +140,8 @@ export async function PUT(request) {
       }
     }
 
-    const updated = db.updateUser(userId, updateData, currentAdmin);
-    await db.flush();
+    const updated = db.updateUser(userId, { ...updateData, _deferPersist: true }, currentAdmin);
+    await db.persistUserFast(updated, db._lastActivityLog);
     const { password: _, ...safeUser } = updated;
     return NextResponse.json({
       success: true,
@@ -165,43 +167,47 @@ export async function PATCH(request) {
     }
 
     if (action === 'APPROVE') {
-      const user = db.approveUser(userId, { role: newRole, adminUser: currentAdmin });
-      await db.flush();
+      const user = db.approveUser(userId, { role: newRole, adminUser: currentAdmin, deferPersist: true });
+      await db.persistUserFast(user, db._lastActivityLog);
+      const { password: _, ...safeUser } = user;
       return NextResponse.json({
         success: true,
-        message: `อนุมัติบัญชี ${user.rank || ''} ${user.firstName} ${user.lastName} เรียบร้อยแล้ว (บทบาท: ${user.role})`,
-        user
+        message: `อนุมัติบัญชี ${safeUser.rank || ''} ${safeUser.firstName} ${safeUser.lastName} เรียบร้อยแล้ว (บทบาท: ${safeUser.role})`,
+        user: safeUser
       });
     }
 
     if (action === 'REJECT') {
-      const user = db.rejectUser(userId, { reason, adminUser: currentAdmin });
-      await db.flush();
+      const user = db.rejectUser(userId, { reason, adminUser: currentAdmin, deferPersist: true });
+      await db.persistUserFast(user, db._lastActivityLog);
+      const { password: _, ...safeUser } = user;
       return NextResponse.json({
         success: true,
-        message: `ปฏิเสธคำขอลงทะเบียนของ ${user.rank || ''} ${user.firstName} ${user.lastName} เรียบร้อยแล้ว`,
-        user
+        message: `ปฏิเสธคำขอลงทะเบียนของ ${safeUser.rank || ''} ${safeUser.firstName} ${safeUser.lastName} เรียบร้อยแล้ว`,
+        user: safeUser
       });
     }
 
     if (action === 'CHANGE_ROLE') {
-      const user = db.updateUserRole(userId, newRole, currentAdmin);
-      await db.flush();
+      const user = db.updateUserRole(userId, newRole, currentAdmin, { deferPersist: true });
+      await db.persistUserFast(user, db._lastActivityLog);
+      const { password: _, ...safeUser } = user;
       return NextResponse.json({
         success: true,
-        message: `ปรับบทบาท ${user.rank || ''} ${user.firstName} เป็น "${newRole}" เรียบร้อย`,
-        user
+        message: `ปรับบทบาท ${safeUser.rank || ''} ${safeUser.firstName} เป็น "${newRole}" เรียบร้อย`,
+        user: safeUser
       });
     }
 
     if (action === 'TOGGLE_ACTIVE') {
-      const user = db.toggleUserActive(userId, currentAdmin);
-      await db.flush();
-      const statusText = user.isActive ? 'เปิดใช้งาน' : 'ระงับการใช้งาน';
+      const user = db.toggleUserActive(userId, currentAdmin, { deferPersist: true });
+      await db.persistUserFast(user, db._lastActivityLog);
+      const { password: _, ...safeUser } = user;
+      const statusText = safeUser.isActive ? 'เปิดใช้งาน' : 'ระงับการใช้งาน';
       return NextResponse.json({
         success: true,
-        message: `${statusText}บัญชี ${user.rank || ''} ${user.firstName} ${user.lastName} เรียบร้อยแล้ว`,
-        user
+        message: `${statusText}บัญชี ${safeUser.rank || ''} ${safeUser.firstName} ${safeUser.lastName} เรียบร้อยแล้ว`,
+        user: safeUser
       });
     }
 
@@ -224,8 +230,8 @@ export async function DELETE(request) {
       return NextResponse.json({ success: false, message: 'ต้องระบุ userId ที่ต้องการลบ' }, { status: 400 });
     }
 
-    db.deleteUser(userId, currentAdmin);
-    await db.flush();
+    db.deleteUser(userId, currentAdmin, { deferPersist: true });
+    await db.deleteUserFast(userId, db._lastActivityLog);
     return NextResponse.json({ success: true, message: 'ลบข้อมูลผู้ใช้งานออกจากระบบเรียบร้อยแล้ว' });
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });

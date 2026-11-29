@@ -1,7 +1,7 @@
 // app/login/page.js
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Shield, LogIn, AlertCircle, Clock, Eye, EyeOff, UserPlus, HelpCircle } from 'lucide-react';
@@ -14,6 +14,10 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [errorStatus, setErrorStatus] = useState('');
+
+  useEffect(() => {
+    router.prefetch('/dashboard');
+  }, [router]);
 
   const handleLogin = async (e) => {
     e.preventDefault();

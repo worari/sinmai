@@ -84,7 +84,6 @@ export async function POST(request) {
         maskedIp,
         device: clientInfo.device
       });
-      await db.flush();
 
       const response = NextResponse.json(
         {
@@ -134,7 +133,6 @@ export async function POST(request) {
         maskedIp,
         device: clientInfo.device
       });
-      await db.flush();
 
       return NextResponse.json({ success: true, recorded: true });
     }
