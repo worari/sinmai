@@ -20,7 +20,8 @@ import {
   X,
   Clock,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ExternalLink
 } from 'lucide-react';
 import { getSocketClient } from '@/lib/socket-client';
 
@@ -189,10 +190,149 @@ function MiniPagination({ page, totalItems, pageSize = PAGE_SIZE, onPageChange }
   );
 }
 
+function formatCoord(lat, lon) {
+  if (typeof lat !== 'number' || typeof lon !== 'number') return null;
+  return `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+function LocationMapModal({ target, onClose }) {
+  if (!target || typeof target.lat !== 'number' || typeof target.lon !== 'number') return null;
+  const lat = Number(target.lat);
+  const lon = Number(target.lon);
+  const delta = 0.08;
+  const bbox = `${(lon - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lon + delta).toFixed(5)},${(lat + delta).toFixed(5)}`;
+  const osmEmbedUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`;
+  const googleMapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
+  const osmDirectUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=12/${lat}/${lon}`;
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 10050,
+        background: 'rgba(2, 8, 23, 0.82)',
+        backdropFilter: 'blur(6px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px'
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="glass-panel"
+        style={{
+          width: '100%',
+          maxWidth: '760px',
+          padding: '20px',
+          border: '1px solid rgba(56, 189, 248, 0.45)',
+          position: 'relative',
+          background: 'rgba(4, 18, 28, 0.98)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '12px' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '20px', lineHeight: 1 }}>{target.flag || '🌐'}</span>
+              <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#fff' }}>
+                พิกัดแผนที่ผู้เข้าชม: {target.label || target.countryName || 'ไม่ระบุ'}
+              </h4>
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              <span style={{ color: '#fde68a' }}>
+                {target.countryName || '-'}{target.continent ? ` • ${target.continent}` : ''} ({target.location || '-'})
+              </span>
+              <span style={{ color: '#7dd3fc', fontFamily: 'monospace' }}>
+                Lat: {lat.toFixed(4)}, Lon: {lon.toFixed(4)}
+              </span>
+              {target.ip && <span style={{ color: '#99f6e4', fontFamily: 'monospace' }}>IP: {target.ip}</span>}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.16)',
+              color: '#fff',
+              borderRadius: '8px',
+              width: '32px',
+              height: '32px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0
+            }}
+            aria-label="ปิดแผนที่"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div style={{
+          width: '100%',
+          height: '380px',
+          borderRadius: '10px',
+          overflow: 'hidden',
+          border: '1px solid var(--border-glass)',
+          background: '#0b1622'
+        }}>
+          <iframe
+            title="Visitor World Map Location"
+            src={osmEmbedUrl}
+            style={{ width: '100%', height: '100%', border: 0 }}
+            loading="lazy"
+          />
+        </div>
+
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '10px',
+          marginTop: '12px'
+        }}>
+          <div style={{ fontSize: '11.5px', color: 'var(--text-dim)' }}>
+            {target.isp ? `ผู้ให้บริการเครือข่าย (ISP): ${target.isp}` : 'พิกัดโดยประมาณจาก IP Address (GeoIP)'}
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary btn-sm"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none' }}
+            >
+              <ExternalLink size={13} />
+              <span>เปิดใน Google Maps</span>
+            </a>
+            <a
+              href={osmDirectUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none' }}
+            >
+              <Globe size={13} />
+              <span>OpenStreetMap</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
   const [activeTab, setActiveTab] = useState('users'); // 'users' | 'bots'
   const [usersPage, setUsersPage] = useState(1);
   const [botsPage, setBotsPage] = useState(1);
+  const [mapTarget, setMapTarget] = useState(null);
 
   const summary = data?.summary || {
     totalOnline: 0,
@@ -434,6 +574,39 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
               {selfInfo.countryName || 'กำลังตรวจสอบ'} • {selfInfo.location}
             </span>
           </span>
+          {formatCoord(selfInfo.lat, selfInfo.lon) && (
+            <button
+              type="button"
+              onClick={() => setMapTarget({
+                label: 'ตำแหน่งของคุณ',
+                flag: selfInfo.flag,
+                countryName: selfInfo.countryName,
+                continent: selfInfo.continent,
+                location: selfInfo.location,
+                lat: selfInfo.lat,
+                lon: selfInfo.lon,
+                ip: selfInfo.ip,
+                isp: selfInfo.isp
+              })}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                color: '#7dd3fc',
+                fontSize: '11px',
+                fontFamily: 'monospace',
+                cursor: 'pointer'
+              }}
+              title="คลิกเพื่อดูพิกัดบนแผนที่โลก"
+            >
+              <MapPin size={11} />
+              <span>{formatCoord(selfInfo.lat, selfInfo.lon)}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -644,6 +817,41 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
                               <MapPin size={10} />
                               <span>{item.location}</span>
                             </div>
+                            {formatCoord(item.lat, item.lon) && (
+                              <button
+                                type="button"
+                                onClick={() => setMapTarget({
+                                  label: item._rowType === 'officer' ? `${item.name} (${item.unitName})` : 'ผู้เยี่ยมชมพอร์ทัล',
+                                  flag: item.flag,
+                                  countryName: item.countryName,
+                                  continent: item.continent,
+                                  location: item.location,
+                                  lat: item.lat,
+                                  lon: item.lon,
+                                  ip: item.ip,
+                                  isp: item.isp
+                                })}
+                                style={{
+                                  marginTop: '3px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '1px 7px',
+                                  borderRadius: '999px',
+                                  background: 'rgba(56, 189, 248, 0.14)',
+                                  border: '1px solid rgba(56, 189, 248, 0.32)',
+                                  color: '#7dd3fc',
+                                  fontSize: '10.5px',
+                                  fontFamily: 'monospace',
+                                  cursor: 'pointer'
+                                }}
+                                title="คลิกเพื่อเปิดดูพิกัดบนแผนที่โลก"
+                              >
+                                <MapPin size={10} />
+                                <span>{formatCoord(item.lat, item.lon)}</span>
+                                <ExternalLink size={9} />
+                              </button>
+                            )}
                           </div>
                           <ThreatBadge level={item.threatLevel} isForeign={item.isForeign} />
                         </div>
@@ -734,6 +942,41 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
                               {b.continent ? ` • ${b.continent}` : ''}
                             </div>
                             <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{b.location}</div>
+                            {formatCoord(b.lat, b.lon) && (
+                              <button
+                                type="button"
+                                onClick={() => setMapTarget({
+                                  label: `Bot: ${b.botName} (${b.botCategory})`,
+                                  flag: b.flag,
+                                  countryName: b.countryName,
+                                  continent: b.continent,
+                                  location: b.location,
+                                  lat: b.lat,
+                                  lon: b.lon,
+                                  ip: b.ip,
+                                  isp: b.isp
+                                })}
+                                style={{
+                                  marginTop: '3px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '1px 7px',
+                                  borderRadius: '999px',
+                                  background: 'rgba(244, 63, 94, 0.16)',
+                                  border: '1px solid rgba(244, 63, 94, 0.38)',
+                                  color: '#fda4af',
+                                  fontSize: '10.5px',
+                                  fontFamily: 'monospace',
+                                  cursor: 'pointer'
+                                }}
+                                title="คลิกเพื่อเปิดดูพิกัด Bot บนแผนที่โลก"
+                              >
+                                <MapPin size={10} />
+                                <span>{formatCoord(b.lat, b.lon)}</span>
+                                <ExternalLink size={9} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -753,6 +996,9 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
           />
         </>
       )}
+
+      {/* Interactive World Map Modal */}
+      <LocationMapModal target={mapTarget} onClose={() => setMapTarget(null)} />
     </div>
   );
 }

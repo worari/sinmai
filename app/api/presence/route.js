@@ -22,6 +22,8 @@ function buildSelfInfo(clientInfo, selfRecord, isAdmin) {
     countryName: selfRecord?.countryName || (clientInfo.hintCountryCode === 'TH' ? 'ประเทศไทย' : 'กำลังตรวจสอบ...'),
     continent: selfRecord?.continent || null,
     flag: selfRecord?.flag || (clientInfo.hintCountryCode === 'TH' ? '🇹🇭' : '🌐'),
+    lat: selfRecord?.lat ?? clientInfo.hintLat ?? null,
+    lon: selfRecord?.lon ?? clientInfo.hintLon ?? null,
     isp: selfRecord?.isp || null,
     isBot: Boolean(clientInfo.isBot),
     botName: clientInfo.botName || null,
