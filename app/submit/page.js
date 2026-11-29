@@ -80,8 +80,8 @@ export default function SubmitClaimPage() {
   // Form State
   const [formData, setFormData] = useState({
     reportDate: new Date().toISOString().split('T')[0],
-    unitId: '9th_INF_DIV',
-    unitName: 'กองพลทหารราบที่ 9 (พล.ร.9)',
+    unitId: '',
+    unitName: '',
     casualtyRank: 'ส.อ.',
     casualtyFirstName: '',
     casualtyLastName: '',
@@ -288,9 +288,9 @@ export default function SubmitClaimPage() {
   const [allUnits, setAllUnits] = useState(INITIAL_MILITARY_UNITS);
   const [unitsLoading, setUnitsLoading] = useState(true);
   const [unitsError, setUnitsError] = useState('');
-  const [level1Id, setLevel1Id] = useState('1st_ARMY');
-  const [level2Id, setLevel2Id] = useState('9th_INF_DIV');
-  const [level3Id, setLevel3Id] = useState('R9_BN1');
+  const [level1Id, setLevel1Id] = useState('');
+  const [level2Id, setLevel2Id] = useState('');
+  const [level3Id, setLevel3Id] = useState('');
   const [subUnitName, setSubUnitName] = useState('');
 
   // ข้อมูลระบุตัวตนของผู้ใช้งานที่ล็อกอินจริงในระบบ (สำหรับแสดงผลผู้เสนอเรื่อง และผูกกับบันทึกคำร้อง)
@@ -349,6 +349,7 @@ export default function SubmitClaimPage() {
 
   // โหลดรายการหน่วยทั้งหมดจาก API และผูกกับสังกัดผู้ใช้งาน หรือโหลดข้อมูลแบบร่าง (ถ้ามี draftId)
   useEffect(() => {
+    let cancelled = false;
     let activeUser = null;
     const saved = localStorage.getItem('rta_user');
     if (saved) {
@@ -359,44 +360,42 @@ export default function SubmitClaimPage() {
       } catch (e) {}
     }
 
-    // ซิงค์และตรวจสอบข้อมูลผู้ใช้งานจริงจาก Signed HttpOnly Session Cookie ล่าสุดจากเซิร์ฟเวอร์
-    fetch('/api/auth/session', { cache: 'no-store' })
+    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const targetDraftId = urlParams ? (urlParams.get('draftId') || urlParams.get('id')) : null;
+
+    // โหลด session ผู้ใช้งานจริงและรายการหน่วยพร้อมกัน ป้องกัน Race Condition ที่ทำให้สังกัดถูกเขียนทับ
+    const sessionPromise = fetch('/api/auth/session', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (data?.authenticated && data?.user) {
           const verifiedUser = normalizeUserData(data.user);
-          setCurrentUser(verifiedUser);
+          if (!cancelled) setCurrentUser(verifiedUser);
           try {
             localStorage.setItem('rta_user', JSON.stringify(verifiedUser));
           } catch (e) {}
-
-          if (!activeUser && verifiedUser?.unitId) {
-            loadUnits().then((list) => {
-              resolveInitialUnitHierarchy(verifiedUser.unitId, list);
-            });
-          }
+          return verifiedUser;
         }
+        return activeUser;
       })
-      .catch(() => {});
+      .catch(() => activeUser);
 
-    loadUnits().then((fetchedUnits) => {
-      const list = fetchedUnits && fetchedUnits.length > 0 ? fetchedUnits : allUnits;
+    Promise.all([sessionPromise, loadUnits()]).then(([resolvedUser, fetchedUnits]) => {
+      if (cancelled) return;
+      const effectiveUser = resolvedUser || activeUser;
+      const list = fetchedUnits && fetchedUnits.length > 0 ? fetchedUnits : INITIAL_MILITARY_UNITS;
 
-      // ตรวจสอบพารามิเตอร์ draftId จาก URL
-      if (typeof window !== 'undefined') {
-        const urlParams = new URLSearchParams(window.location.search);
-        const targetDraftId = urlParams.get('draftId') || urlParams.get('id');
-        if (targetDraftId) {
-          loadDraftClaim(targetDraftId, activeUser, list);
-          return;
-        }
+      // กรณีเปิดแก้ไขแบบร่าง (?draftId=...) ให้ยึดสังกัดที่บันทึกไว้ในแบบร่างเสมอ ห้ามรีเซ็ตเป็น พล.ร.9
+      if (targetDraftId) {
+        loadDraftClaim(targetDraftId, effectiveUser, list);
+        return;
       }
 
-      if (activeUser?.unitId) {
-        resolveInitialUnitHierarchy(activeUser.unitId, list);
-      } else {
-        const defaultTarget = list.find((u) => u.id === '9th_INF_DIV') || list[0];
-        resolveInitialUnitHierarchy(defaultTarget?.id || '9th_INF_DIV', list);
+      // กรณีสร้างคำร้องใหม่ ให้ผูกสังกัดตามสิทธิ์ผู้ใช้งานที่ล็อกอินจริง
+      if (effectiveUser?.unitId || effectiveUser?.unitName) {
+        resolveInitialUnitHierarchy(effectiveUser.unitId || '', list, {
+          fallbackUnitName: effectiveUser.unitName || '',
+          allowDefaultFallback: false
+        });
       }
     });
 
@@ -416,6 +415,7 @@ export default function SubmitClaimPage() {
     window.addEventListener('storage', handleAuthChange);
 
     return () => {
+      cancelled = true;
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('rta_auth_change', handleAuthChange);
       window.removeEventListener('storage', handleAuthChange);
@@ -441,11 +441,23 @@ export default function SubmitClaimPage() {
       setEditingDraftId(c.id);
       setDraftTrackingCode(c.trackingCode);
 
+      const savedUnitId = c.unitId || c.unitLevel3Id || c.unitLevel2Id || c.unitLevel1Id || user?.unitId || '';
+      const savedUnitName = c.unitName || user?.unitName || '';
+      const savedSubUnit = c.subUnitName || '';
+
       setFormData((prev) => ({
         ...prev,
         reportDate: c.reportDate || new Date().toISOString().split('T')[0],
-        unitId: c.unitId || prev.unitId,
-        unitName: c.unitName || prev.unitName,
+        unitId: savedUnitId,
+        unitName: savedUnitName,
+        unitPath: c.unitPath || '',
+        unitLevel1Id: c.unitLevel1Id || '',
+        unitLevel1Name: c.unitLevel1Name || '',
+        unitLevel2Id: c.unitLevel2Id || '',
+        unitLevel2Name: c.unitLevel2Name || '',
+        unitLevel3Id: c.unitLevel3Id || '',
+        unitLevel3Name: c.unitLevel3Name || '',
+        subUnitName: savedSubUnit,
         casualtyRank: c.casualtyRank || 'ส.อ.',
         casualtyFirstName: c.casualtyFirstName || '',
         casualtyLastName: c.casualtyLastName || '',
@@ -492,6 +504,8 @@ export default function SubmitClaimPage() {
         setRankInput(c.casualtyRank);
       }
 
+      setSubUnitName(savedSubUnit);
+
       // นำไฟล์เอกสารที่เคยแนบไว้กลับมาใส่ใน state
       if (Array.isArray(c.documents) && c.documents.length > 0) {
         setAttachedDocs((prev) =>
@@ -514,14 +528,16 @@ export default function SubmitClaimPage() {
         );
       }
 
-      if (c.unitId) {
-        resolveInitialUnitHierarchy(c.unitId, unitsList);
-      } else if (c.unitLevel1Id) {
-        setLevel1Id(c.unitLevel1Id);
-        if (c.unitLevel2Id) setLevel2Id(c.unitLevel2Id);
-        if (c.unitLevel3Id) setLevel3Id(c.unitLevel3Id);
-      }
-      if (c.subUnitName) setSubUnitName(c.subUnitName);
+      // คืนค่าโครงสร้างหน่วยตามที่บันทึกไว้ในแบบร่าง โดยห้ามเขียนทับกลับเป็น พล.ร.9
+      resolveInitialUnitHierarchy(savedUnitId, unitsList, {
+        preserveSubUnit: savedSubUnit,
+        fallbackUnitName: savedUnitName,
+        fallbackUnitPath: c.unitPath || '',
+        fallbackL1: c.unitLevel1Id || '',
+        fallbackL2: c.unitLevel2Id || '',
+        fallbackL3: c.unitLevel3Id || '',
+        allowDefaultFallback: false
+      });
     } catch (err) {
       console.error(err);
       setErrorMsg('เกิดข้อผิดพลาดในการโหลดแบบร่าง: ' + err.message);
@@ -530,50 +546,120 @@ export default function SubmitClaimPage() {
     }
   };
 
-  const resolveInitialUnitHierarchy = (targetUnitId, unitsList = allUnits) => {
+  // ค้นหาหน่วยแบบยืดหยุ่น (รองรับทั้ง id, code, name, shortName)
+  const findUnitFlexible = (targetValue, unitsList = allUnits, fallbackName = '') => {
     const list = unitsList && unitsList.length > 0 ? unitsList : allUnits;
-    const unit = findUnitById(targetUnitId, list);
-    let l1 = '1st_ARMY';
+    if (targetValue) {
+      const exact = findUnitById(targetValue, list);
+      if (exact) return exact;
+      const byCodeOrName = list.find(
+        (u) => u && (u.code === targetValue || u.name === targetValue || u.shortName === targetValue)
+      );
+      if (byCodeOrName) return byCodeOrName;
+    }
+    if (fallbackName) {
+      const byFallback = list.find(
+        (u) => u && (u.name === fallbackName || u.shortName === fallbackName || u.code === fallbackName)
+      );
+      if (byFallback) return byFallback;
+    }
+    return null;
+  };
+
+  const resolveInitialUnitHierarchy = (
+    targetUnitId,
+    unitsList = allUnits,
+    {
+      preserveSubUnit = undefined,
+      fallbackUnitName = '',
+      fallbackUnitPath = '',
+      fallbackL1 = '',
+      fallbackL2 = '',
+      fallbackL3 = '',
+      allowDefaultFallback = false
+    } = {}
+  ) => {
+    const list = unitsList && unitsList.length > 0 ? unitsList : allUnits;
+    const effectiveSub = preserveSubUnit !== undefined ? preserveSubUnit : subUnitName;
+    const unit = findUnitFlexible(targetUnitId, list, fallbackUnitName);
+    let l1 = '';
     let l2 = '';
     let l3 = '';
 
     if (unit) {
-      if (unit.level === 3) {
+      const lvl = Number(unit.level) || 3;
+      if (lvl === 3) {
         l3 = unit.id;
         l2 = unit.parentId || '';
         const parentL2 = findUnitById(l2, list);
-        l1 = parentL2 ? (parentL2.parentId || parentL2.id) : '1st_ARMY';
-      } else if (unit.level === 2) {
+        if (parentL2) {
+          if (Number(parentL2.level) === 1) {
+            l1 = parentL2.id;
+            l2 = '';
+          } else {
+            l1 = parentL2.parentId || '';
+          }
+        }
+      } else if (lvl === 2) {
         l2 = unit.id;
-        l1 = unit.parentId || '1st_ARMY';
-        const children = getLevel3Units(l2, list);
-        l3 = children.length > 0 ? children[0].id : '';
-      } else if (unit.level === 1) {
+        l1 = unit.parentId || '';
+        l3 = '';
+      } else {
         l1 = unit.id;
-        const childrenL2 = getLevel2Units(l1, list);
-        l2 = childrenL2.length > 0 ? childrenL2[0].id : '';
-        if (l2) {
-          const childrenL3 = getLevel3Units(l2, list);
-          l3 = childrenL3.length > 0 ? childrenL3[0].id : '';
+        l2 = '';
+        l3 = '';
+      }
+
+      // ไล่สายการบังคับบัญชาขึ้นไปหาระดับ 1 หากยังว่าง
+      if (!l1) {
+        let curr = unit;
+        const visited = new Set([curr.id]);
+        while (curr.parentId && !visited.has(curr.parentId)) {
+          visited.add(curr.parentId);
+          const p = findUnitById(curr.parentId, list);
+          if (!p) break;
+          if (Number(p.level) === 1) {
+            l1 = p.id;
+            break;
+          }
+          curr = p;
         }
       }
-    } else if (list.length > 0) {
-      const firstL1 = getLevel1Units(list)[0];
-      if (firstL1) {
-        l1 = firstL1.id;
-        const childrenL2 = getLevel2Units(l1, list);
-        l2 = childrenL2.length > 0 ? childrenL2[0].id : '';
-        if (l2) {
-          const childrenL3 = getLevel3Units(l2, list);
-          l3 = childrenL3.length > 0 ? childrenL3[0].id : '';
-        }
-      }
+
+      setLevel1Id(l1);
+      setLevel2Id(l2);
+      setLevel3Id(l3);
+      updateFormUnit(l1, l2, l3, effectiveSub, list, unit);
+      return;
     }
 
-    setLevel1Id(l1);
-    setLevel2Id(l2);
-    setLevel3Id(l3);
-    updateFormUnit(l1, l2, l3, subUnitName, list, unit);
+    // กรณีไม่พบในรายการหน่วย (หรือหน่วยถูกบันทึกแบบกำหนดเอง): คงค่าเดิมของแบบร่าง/ผู้ใช้ไว้ ห้ามรีเซ็ตเป็น พล.ร.9
+    if (targetUnitId || fallbackUnitName || fallbackL1 || fallbackL2 || fallbackL3) {
+      setLevel1Id(fallbackL1 || '');
+      setLevel2Id(fallbackL2 || '');
+      setLevel3Id(fallbackL3 || '');
+      setFormData((prev) => ({
+        ...prev,
+        unitId: targetUnitId || prev.unitId || '',
+        unitName: fallbackUnitName || prev.unitName || '',
+        unitLevel1Id: fallbackL1 || prev.unitLevel1Id || '',
+        unitLevel2Id: fallbackL2 || prev.unitLevel2Id || '',
+        unitLevel3Id: fallbackL3 || prev.unitLevel3Id || '',
+        subUnitName: effectiveSub || '',
+        unitPath: fallbackUnitPath || fallbackUnitName || prev.unitPath || ''
+      }));
+      return;
+    }
+
+    if (allowDefaultFallback && list.length > 0) {
+      const firstL1 = getLevel1Units(list)[0];
+      if (firstL1) {
+        setLevel1Id(firstL1.id);
+        setLevel2Id('');
+        setLevel3Id('');
+        updateFormUnit(firstL1.id, '', '', effectiveSub, list, firstL1);
+      }
+    }
   };
 
   const updateFormUnit = (l1, l2, l3, sub, unitsList = allUnits, explicitUnit = null) => {
@@ -635,8 +721,9 @@ export default function SubmitClaimPage() {
       l2 = selectedUnit.parentId || '';
       const parentL2 = findUnitById(l2, allUnits);
       if (parentL2) {
-        if (parentL2.level === 1) {
+        if (Number(parentL2.level) === 1) {
           l1 = parentL2.id;
+          l2 = '';
         } else {
           l1 = parentL2.parentId || '';
         }
@@ -644,16 +731,11 @@ export default function SubmitClaimPage() {
     } else if (lvl === 2) {
       l2 = selectedUnit.id;
       l1 = selectedUnit.parentId || '';
-      const children = getLevel3Units(l2, allUnits);
-      l3 = children.length > 0 ? children[0].id : '';
+      l3 = '';
     } else {
       l1 = selectedUnit.id;
-      const childrenL2 = getLevel2Units(l1, allUnits);
-      l2 = childrenL2.length > 0 ? childrenL2[0].id : '';
-      if (l2) {
-        const childrenL3 = getLevel3Units(l2, allUnits);
-        l3 = childrenL3.length > 0 ? childrenL3[0].id : '';
-      }
+      l2 = '';
+      l3 = '';
     }
 
     if (!l1) {
@@ -663,15 +745,11 @@ export default function SubmitClaimPage() {
         visited.add(curr.parentId);
         const p = findUnitById(curr.parentId, allUnits);
         if (!p) break;
-        if (p.level === 1) {
+        if (Number(p.level) === 1) {
           l1 = p.id;
           break;
         }
         curr = p;
-      }
-      if (!l1) {
-        const firstL1 = getLevel1Units(allUnits)[0];
-        l1 = firstL1 ? firstL1.id : '';
       }
     }
 
@@ -716,7 +794,8 @@ export default function SubmitClaimPage() {
 
   const handleSubUnitChange = (sub) => {
     setSubUnitName(sub);
-    updateFormUnit(level1Id, level2Id, level3Id, sub, allUnits);
+    const activeUnit = findUnitFlexible(formData.unitId, allUnits, formData.unitName);
+    updateFormUnit(level1Id, level2Id, level3Id, sub, allUnits, activeUnit);
   };
 
   const handleCitizenIdChange = async (val) => {
@@ -939,9 +1018,14 @@ export default function SubmitClaimPage() {
         ''
       ).trim();
 
+      const resolvedUnitId = formData.unitId || currentUser?.unitId || '';
+      const resolvedUnitName = formData.unitName || currentUser?.unitName || currentUserUnitName || '';
+
       const claimPayload = {
         ...formData,
-        reporterId: currentUser?.id || 'usr-unit-1',
+        unitId: resolvedUnitId,
+        unitName: resolvedUnitName,
+        reporterId: currentUser?.id || undefined,
         reporterName: currentUserDisplayName,
         reporterUnit: currentUserUnitName,
         reporterPosition: currentUserPosition,
@@ -960,9 +1044,10 @@ export default function SubmitClaimPage() {
       if (isEditingDraft && editingDraftId) {
         res = await fetch(`/api/claims/${editingDraftId}`, {
           method: 'PUT',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            userId: currentUser?.id || 'usr-unit-1',
+            userId: currentUser?.id || undefined,
             claimData: claimPayload,
             submitNow: false
           })
@@ -971,9 +1056,10 @@ export default function SubmitClaimPage() {
       } else {
         res = await fetch('/api/claims', {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            userId: currentUser?.id || 'usr-unit-1',
+            userId: currentUser?.id || undefined,
             claimData: claimPayload,
             isDraft: true
           })
@@ -1023,77 +1109,89 @@ export default function SubmitClaimPage() {
     setErrorMsg('');
     setSuccessMsg('');
 
+    const failValidation = (msg) => {
+      setErrorMsg(msg);
+      triggerStatusPopup({
+        type: 'warning',
+        title: 'ยังไม่สามารถยื่นเสนอเรื่องได้',
+        message: msg
+      });
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+
     // Validation
     if (!formData.unitId) {
-      setErrorMsg('กรุณาพิมพ์ค้นหาหรือคลิกเลือกหน่วยสังกัดของผู้สูญเสียจากรายการโครงสร้างหน่วย');
+      failValidation('กรุณาพิมพ์ค้นหาหรือคลิกเลือกหน่วยสังกัดของผู้สูญเสียจากรายการโครงสร้างหน่วย');
       return;
     }
 
     if (!formData.casualtyFirstName || !formData.casualtyLastName) {
-      setErrorMsg('กรุณากรอกชื่อและนามสกุลของผู้สูญเสีย');
+      failValidation('กรุณากรอกชื่อและนามสกุลของผู้สูญเสีย');
       return;
     }
 
     if (!validateName(formData.casualtyFirstName)) {
-      setErrorMsg('ชื่อของผู้สูญเสียต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ');
+      failValidation('ชื่อของผู้สูญเสียต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ');
       return;
     }
 
     if (!validateName(formData.casualtyLastName)) {
-      setErrorMsg('นามสกุลของผู้สูญเสียต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ');
+      failValidation('นามสกุลของผู้สูญเสียต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ');
       return;
     }
 
     if (!validateCitizenId(formData.casualtyCitizenId)) {
-      setErrorMsg('เลขประจำตัวประชาชนผู้สูญเสีย 13 หลักไม่ถูกต้องตามหลักตรวจสอบทางการ (Mod 11 Checksum)');
+      failValidation('เลขประจำตัวประชาชนผู้สูญเสีย 13 หลักไม่ถูกต้องตามหลักตรวจสอบทางการ (Mod 11 Checksum)');
       return;
     }
 
     if (duplicateAlert && (!isEditingDraft || duplicateAlert.trackingCode !== draftTrackingCode)) {
-      setErrorMsg(`ห้ามยื่นเรื่องซ้ำ: กำลังพลเลขประจำตัวประชาชน ${formatCitizenId(formData.casualtyCitizenId)} เคยมีการยื่นเสนอเรื่องแล้ว (${duplicateAlert.trackingCode})`);
+      failValidation(`ห้ามยื่นเรื่องซ้ำ: กำลังพลเลขประจำตัวประชาชน ${formatCitizenId(formData.casualtyCitizenId)} เคยมีการยื่นเสนอเรื่องแล้ว (${duplicateAlert.trackingCode})`);
       return;
     }
 
     // ตรวจสอบความถูกต้องของวันที่ (ห้ามเป็นวันที่ในอนาคต และลำดับวันต้องสัมพันธ์กัน)
     if (!formData.casualtyBirthDate || !validateDateNotFuture(formData.casualtyBirthDate)) {
-      setErrorMsg('วัน/เดือน/ปีเกิดของผู้สูญเสียไม่ถูกต้อง หรือเป็นวันที่ในอนาคต');
+      failValidation('วัน/เดือน/ปีเกิดของผู้สูญเสียไม่ถูกต้อง หรือเป็นวันที่ในอนาคต');
       return;
     }
 
     if (!formData.lossDate || !validateDateNotFuture(formData.lossDate)) {
-      setErrorMsg('วันที่เกิดเหตุ/สูญเสีย ต้องไม่เป็นวันที่ในอนาคต');
+      failValidation('วันที่เกิดเหตุ/สูญเสีย ต้องไม่เป็นวันที่ในอนาคต');
       return;
     }
 
     if (formData.casualtyBirthDate && formData.lossDate < formData.casualtyBirthDate) {
-      setErrorMsg('วันที่เกิดเหตุ/สูญเสีย ต้องอยู่หลังจากวัน/เดือน/ปีเกิดของผู้สูญเสีย');
+      failValidation('วันที่เกิดเหตุ/สูญเสีย ต้องอยู่หลังจากวัน/เดือน/ปีเกิดของผู้สูญเสีย');
       return;
     }
 
     if (!formData.reportDate || !validateDateNotFuture(formData.reportDate)) {
-      setErrorMsg('วันที่รายงานต้องไม่เป็นวันที่ในอนาคต');
+      failValidation('วันที่รายงานต้องไม่เป็นวันที่ในอนาคต');
       return;
     }
 
     if (formData.lossDate && formData.reportDate < formData.lossDate) {
-      setErrorMsg('วันที่รายงานต้องเป็นวันเดียวกันหรือหลังจากวันที่เกิดเหตุ/สูญเสีย');
+      failValidation('วันที่รายงานต้องเป็นวันเดียวกันหรือหลังจากวันที่เกิดเหตุ/สูญเสีย');
       return;
     }
 
     if (!formData.causeOfLoss || formData.causeOfLoss.trim().length < 10) {
-      setErrorMsg('กรุณาระบุสาเหตุการสูญเสีย (รายละเอียดและพฤติการณ์เหตุการณ์ตาม กพ.4 อย่างน้อย 10 ตัวอักษร)');
+      failValidation('กรุณาระบุสาเหตุการสูญเสีย (รายละเอียดและพฤติการณ์เหตุการณ์ตาม กพ.4 อย่างน้อย 10 ตัวอักษร)');
       return;
     }
 
     const specificCause = (formData.lossSpecificCause || (formData.lossType === 'DECEASED' ? formData.deathCertificateCause : formData.disabledOrganDetail) || formData.deathCertificateCause || '').trim();
 
     if (formData.lossType === 'DECEASED' && (!specificCause || specificCause.length < 3)) {
-      setErrorMsg('กรุณาระบุสาเหตุการเสียชีวิต (ตามใบมรณบัตร) ให้ชัดเจนอย่างน้อย 3 ตัวอักษร');
+      failValidation('กรุณาระบุสาเหตุการเสียชีวิต (ตามใบมรณบัตร) ให้ชัดเจนอย่างน้อย 3 ตัวอักษร');
       return;
     }
 
     if (formData.lossType === 'DISABLED' && (!specificCause || specificCause.length < 3)) {
-      setErrorMsg('กรุณาระบุสาเหตุการสูญเสีย / อวัยวะที่สูญเสีย (กรณีพิการทุพพลภาพ) ให้ชัดเจนอย่างน้อย 3 ตัวอักษร');
+      failValidation('กรุณาระบุสาเหตุการสูญเสีย / อวัยวะที่สูญเสีย (กรณีพิการทุพพลภาพ) ให้ชัดเจนอย่างน้อย 3 ตัวอักษร');
       return;
     }
 
@@ -1157,7 +1255,7 @@ export default function SubmitClaimPage() {
     }
 
     if (missingDocs.length > 0) {
-      setErrorMsg(`กรุณาแนบเอกสารสำคัญให้ครบถ้วนก่อนส่งเรื่อง: ${missingDocs.join(', ')} (หากเอกสารยังไม่ครบ สามารถกดปุ่ม "บันทึกร่าง" เพื่อรอเอกสารได้)`);
+      failValidation(`กรุณาแนบเอกสารสำคัญให้ครบถ้วนก่อนส่งเรื่อง: ${missingDocs.join(', ')} (หากเอกสารยังไม่ครบ สามารถกดปุ่ม "บันทึกร่าง" เพื่อรอเอกสารได้)`);
       return;
     }
 
@@ -1169,32 +1267,32 @@ export default function SubmitClaimPage() {
     for (let i = 0; i < heirsList.length; i++) {
       const h = heirsList[i];
       if (!h.name || h.name.trim().length < 2) {
-        setErrorMsg(`กรุณาระบุชื่อ-นามสกุล ของทายาทคนที่ ${i + 1} ในเอกสารข้อ 11 ให้ถูกต้องอย่างน้อย 2 ตัวอักษร`);
+        failValidation(`กรุณาระบุชื่อ-นามสกุล ของทายาทคนที่ ${i + 1} ในเอกสารข้อ 11 ให้ถูกต้องอย่างน้อย 2 ตัวอักษร`);
         return;
       }
       const cleanPhone = String(h.phone || '').replace(/\D/g, '');
       if (!cleanPhone) {
-        setErrorMsg(`กรุณาระบุเบอร์โทรศัพท์ติดต่อของทายาทคนที่ ${i + 1} (${h.name}) ในเอกสารข้อ 11`);
+        failValidation(`กรุณาระบุเบอร์โทรศัพท์ติดต่อของทายาทคนที่ ${i + 1} (${h.name}) ในเอกสารข้อ 11`);
         return;
       }
       if (cleanPhone.length !== 10) {
-        setErrorMsg(`เบอร์โทรศัพท์ติดต่อของทายาทคนที่ ${i + 1} (${h.name}) ต้องเป็นตัวเลข 10 หลัก (ปัจจุบันมี ${cleanPhone.length} หลัก)`);
+        failValidation(`เบอร์โทรศัพท์ติดต่อของทายาทคนที่ ${i + 1} (${h.name}) ต้องเป็นตัวเลข 10 หลัก (ปัจจุบันมี ${cleanPhone.length} หลัก)`);
         return;
       }
       const cleanBankAcc = String(h.bankAccount || '').replace(/\D/g, '');
       if (cleanBankAcc && cleanBankAcc.length > 15) {
-        setErrorMsg(`เลขที่บัญชีเงินฝากของทายาทคนที่ ${i + 1} (${h.name}) ต้องกรอกได้ไม่เกิน 15 หลัก (ปัจจุบันมี ${cleanBankAcc.length} หลัก)`);
+        failValidation(`เลขที่บัญชีเงินฝากของทายาทคนที่ ${i + 1} (${h.name}) ต้องกรอกได้ไม่เกิน 15 หลัก (ปัจจุบันมี ${cleanBankAcc.length} หลัก)`);
         return;
       }
       if (!h.address || h.address.trim().length < 5) {
-        setErrorMsg(`กรุณาระบุที่อยู่ปัจจุบันของทายาทคนที่ ${i + 1} (${h.name}) ในเอกสารข้อ 11`);
+        failValidation(`กรุณาระบุที่อยู่ปัจจุบันของทายาทคนที่ ${i + 1} (${h.name}) ในเอกสารข้อ 11`);
         return;
       }
     }
 
     // ตรวจสอบรายงานความล่าช้าในข้อ 12 กรณีเกิน 30 วัน
     if (isOverdue30Days && (!formData.delayReason || formData.delayReason.trim().length < 5)) {
-      setErrorMsg(`เนื่องจากเสนอเรื่องเกิน 30 วันหลังจากวันสูญเสีย (${daysOverdue} วัน) กรุณาระบุ "บันทึกชี้แจงรายงานสาเหตุความล่าช้า" ในเอกสารข้อ 12 อย่างน้อย 5 ตัวอักษร`);
+      failValidation(`เนื่องจากเสนอเรื่องเกิน 30 วันหลังจากวันสูญเสีย (${daysOverdue} วัน) กรุณาระบุ "บันทึกชี้แจงรายงานสาเหตุความล่าช้า" ในเอกสารข้อ 12 อย่างน้อย 5 ตัวอักษร`);
       return;
     }
 
@@ -1203,7 +1301,7 @@ export default function SubmitClaimPage() {
       if (doc.uploaded && doc.fileName) {
         const val = validateAttachmentFile({ name: doc.fileName, size: doc.fileSize });
         if (!val.valid) {
-          setErrorMsg(`เอกสารข้อที่ ${doc.index} (${doc.name}): ${val.error}`);
+          failValidation(`เอกสารข้อที่ ${doc.index} (${doc.name}): ${val.error}`);
           return;
         }
       }
@@ -1212,9 +1310,14 @@ export default function SubmitClaimPage() {
     setSubmitting(true);
 
     try {
+      const resolvedUnitId = formData.unitId || currentUser?.unitId || '';
+      const resolvedUnitName = formData.unitName || currentUser?.unitName || currentUserUnitName || '';
+
       const claimPayload = {
         ...formData,
-        reporterId: currentUser?.id || 'usr-unit-1',
+        unitId: resolvedUnitId,
+        unitName: resolvedUnitName,
+        reporterId: currentUser?.id || undefined,
         reporterName: currentUserDisplayName,
         reporterUnit: currentUserUnitName,
         reporterPosition: currentUserPosition,
@@ -1233,9 +1336,10 @@ export default function SubmitClaimPage() {
       if (isEditingDraft && editingDraftId) {
         res = await fetch(`/api/claims/${editingDraftId}`, {
           method: 'PUT',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            userId: currentUser?.id || 'usr-unit-1',
+            userId: currentUser?.id || undefined,
             claimData: claimPayload,
             submitNow: true
           })
@@ -1244,9 +1348,10 @@ export default function SubmitClaimPage() {
       } else {
         res = await fetch('/api/claims', {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            userId: currentUser?.id || 'usr-unit-1',
+            userId: currentUser?.id || undefined,
             claimData: claimPayload,
             isDraft: false
           })
@@ -1258,16 +1363,20 @@ export default function SubmitClaimPage() {
         throw new Error(resData.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล');
       }
 
-      setSuccessMsg(`ยื่นเสนอเรื่องสำเร็จ! เลขที่อ้างอิง: ${resData.claim.trackingCode}`);
+      const wasDraft = Boolean(isEditingDraft);
+      if (wasDraft) {
+        setIsEditingDraft(false);
+      }
+      setSuccessMsg(`ยื่นเสนอเรื่องสำเร็จ! เลขที่อ้างอิง: ${resData.claim.trackingCode} (ส่งเรื่องให้ กสพ.กพ.ทบ. ตรวจสอบแล้ว)`);
 
       // แจ้งเตือน Popup Modal ยืนยันการยื่นเสนอเรื่อง
       triggerStatusPopup({
         type: 'success',
-        title: 'ยื่นเสนอขอรับสิทธิเงินค่าสินไหมทดแทนสำเร็จ',
-        message: `ระบบได้บันทึกรายงานขอรับสิทธิและออกเลขติดตาม ${resData.claim.trackingCode} เข้าสู่กระบวนการพิจารณาตาม SLA 30 วัน`,
+        title: 'ยื่นเสนอเรื่องส่งตรวจ กสพ.กพ.ทบ. สำเร็จ',
+        message: `ระบบได้ส่งคำร้องพร้อมออกเลขติดตามทางการ ${resData.claim.trackingCode} ไปยังเจ้าหน้าที่ กสพ.กพ.ทบ. เพื่อตรวจสอบตามกรอบเวลา SLA 30 วันเรียบร้อยแล้ว`,
         trackingCode: resData.claim.trackingCode,
         casualtyName: `${resData.claim.casualtyRank} ${resData.claim.casualtyFirstName} ${resData.claim.casualtyLastName}`,
-        action: isEditingDraft ? 'ยื่นเสนอเรื่องขอรับสิทธิสินไหม (ส่งจากแบบร่าง)' : 'ยื่นเสนอขอรับสิทธิสินไหม (สร้างคำร้องใหม่)',
+        action: wasDraft ? 'ยื่นเสนอเรื่องขอรับสิทธิสินไหม (ส่งจากแบบร่าง -> กสพ.กพ.ทบ.)' : 'ยื่นเสนอเรื่องขอรับสิทธิสินไหม (สร้างคำร้องใหม่ -> กสพ.กพ.ทบ.)',
         by: `${currentUserDisplayName} (${currentUserUnitName})`,
         ref: resData.claim.trackingCode
       });
@@ -1276,7 +1385,7 @@ export default function SubmitClaimPage() {
         router.push(`/claims/${resData.claim.id}`);
       }, 2000);
     } catch (err) {
-      setErrorMsg(err.message);
+      failValidation(err.message || 'เกิดข้อผิดพลาดในการส่งเรื่อง');
     } finally {
       setSubmitting(false);
     }

@@ -163,13 +163,13 @@ export async function PUT(request, { params }) {
         deathCertificateCause: claimData.lossType === 'DECEASED' ? specificCause : (claimData.deathCertificateCause || ''),
         disabledOrganDetail: claimData.lossType === 'DISABLED' ? specificCause : '',
         compensationAmount
-      }, user, true);
-      await db.flush();
+      }, user, true, { deferPersist: true });
+      await db.persistClaimFast(updatedClaim);
 
       return NextResponse.json({
         success: true,
-        message: 'ส่งเรื่องเสนอขอรับสิทธิเงินค่าสินไหมทดแทนเรียบร้อยแล้ว',
-        claim: updatedClaim
+        message: 'ส่งเรื่องเสนอขอรับสิทธิเงินค่าสินไหมทดแทนให้ กสพ.กพ.ทบ. ตรวจสอบเรียบร้อยแล้ว',
+        claim: db.toClaimSummary(updatedClaim)
       });
     } else {
       // บันทึกแก้ไขแบบร่างต่อ (Save Draft updates)
@@ -182,13 +182,13 @@ export async function PUT(request, { params }) {
         deathCertificateCause: claimData.lossType === 'DECEASED' ? specificCause : (claimData.deathCertificateCause || ''),
         disabledOrganDetail: claimData.lossType === 'DISABLED' ? specificCause : '',
         compensationAmount
-      }, user, false);
-      await db.flush();
+      }, user, false, { deferPersist: true });
+      await db.persistClaimFast(updatedClaim);
 
       return NextResponse.json({
         success: true,
         message: 'บันทึกการแก้ไขแบบร่างคำร้องเรียบร้อยแล้ว (สามารถกลับมาแก้ไขและแนบเอกสารเพิ่มได้อีก)',
-        claim: updatedClaim,
+        claim: db.toClaimSummary(updatedClaim),
         isDraft: true
       });
     }
