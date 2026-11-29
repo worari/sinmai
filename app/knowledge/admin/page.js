@@ -27,9 +27,11 @@ import {
   X,
   Search,
   ArrowRight,
-  Award
+  Award,
+  Star
 } from 'lucide-react';
 import { triggerStatusPopup } from '@/components/StatusModal';
+import AdminSurveyManager from '@/components/AdminSurveyManager';
 
 const ADMIN_ROLES = ['ADMIN'];
 
@@ -154,7 +156,7 @@ export default function KnowledgeAdminPage() {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
       const tabParam = p.get('tab');
-      if (tabParam && ['exams', 'bank', 'import', 'attempts'].includes(tabParam)) {
+      if (tabParam && ['exams', 'bank', 'import', 'attempts', 'survey'].includes(tabParam)) {
         setActiveTab(tabParam);
       }
       const examParam = p.get('examId');
@@ -945,6 +947,26 @@ export default function KnowledgeAdminPage() {
           }}
         >
           <PlusCircle size={16} /> นำเข้าจาก Excel
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('survey')}
+          className="btn"
+          style={{
+            padding: '8px 18px',
+            fontSize: '13.5px',
+            borderRadius: '8px',
+            background: activeTab === 'survey' ? 'rgba(251,191,36,0.18)' : 'transparent',
+            border: activeTab === 'survey' ? '1px solid #fbbf24' : '1px solid transparent',
+            color: activeTab === 'survey' ? '#fde68a' : 'var(--text-muted)',
+            fontWeight: activeTab === 'survey' ? 600 : 400,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <Star size={16} /> แบบประเมินความพึงพอใจ
         </button>
       </div>
 
@@ -2192,6 +2214,7 @@ export default function KnowledgeAdminPage() {
           </div>
         </div>
       )}
+      {activeTab === 'survey' && <AdminSurveyManager />}
     </div>
   );
 }

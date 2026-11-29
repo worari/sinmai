@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { triggerStatusPopup } from '@/components/StatusModal';
+import SatisfactionSurveyPanel from '@/components/SatisfactionSurveyPanel';
 import { 
   Clock, 
   AlertCircle, 
@@ -23,7 +24,8 @@ import {
   ListOrdered,
   Shuffle,
   BarChart3,
-  PlusCircle
+  PlusCircle,
+  Play
 } from 'lucide-react';
 
 const THAI_OPTION_LABELS = ['ก.', 'ข.', 'ค.', 'ง.', 'จ.'];
@@ -40,6 +42,7 @@ export default function ExamPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [examStarted, setExamStarted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -69,12 +72,14 @@ export default function ExamPage() {
   }, []);
 
   const initExam = async (targetExamId, currentUser = user) => {
+    if (timerRef.current) clearInterval(timerRef.current);
     setLoading(true);
     setError('');
     setResult(null);
+    setExamStarted(false);
     setAnswers({});
     setCurrentIndex(0);
-    startedAtRef.current = new Date().toISOString();
+    startedAtRef.current = null;
 
     try {
       const uid = currentUser?.id;
@@ -118,16 +123,24 @@ export default function ExamPage() {
 
       setQuestions(qData.questions);
 
-      // เริ่มต้นตัวจับเวลานับถอยหลังตามการตั้งค่าของชุดข้อสอบจริง
+      // เตรียมเวลานับถอยหลังไว้ แต่ยังไม่เริ่มนับจนกว่าผู้ใช้จะกดปุ่ม "เริ่มทำแบบทดสอบ"
       const timeLimitMinutes = resolvedExam?.timeLimitMinutes || 30;
       const totalSeconds = timeLimitMinutes * 60;
-      startTimer(totalSeconds);
+      setTimeLeft(totalSeconds);
 
     } catch (e) {
       setError(e.message || 'เกิดข้อผิดพลาดในการโหลดแบบทดสอบ');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleStartExam = () => {
+    const timeLimitMinutes = exam?.timeLimitMinutes || 30;
+    const totalSeconds = timeLeft > 0 ? timeLeft : timeLimitMinutes * 60;
+    startedAtRef.current = new Date().toISOString();
+    setExamStarted(true);
+    startTimer(totalSeconds);
   };
 
   const startTimer = (seconds) => {
@@ -366,6 +379,14 @@ export default function ExamPage() {
 
         </div>
 
+        {/* แบบประเมินความพึงพอใจการใช้งานระบบ & ข้อเสนอแนะการพัฒนา (เลือกทำหรือไม่ทำก็ได้) */}
+        <SatisfactionSurveyPanel
+          examId={exam?.id || examId}
+          examTitle={exam?.title || 'แบบทดสอบความรู้'}
+          attemptId={result.id}
+          user={user}
+        />
+
         {/* Detailed Question Review */}
         <div className="glass-panel" style={{ padding: '24px' }}>
           <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -441,6 +462,109 @@ export default function ExamPage() {
           </div>
         </div>
 
+      </div>
+    );
+  }
+
+  // หน้าเตรียมพร้อมก่อนเริ่มทำแบบทดสอบ (เวลายังไม่นับถอยหลังจนกว่าจะกดปุ่มเริ่ม)
+  if (!examStarted) {
+    const timeLimitMinutes = exam?.timeLimitMinutes || 30;
+    const passingScore = exam?.passingScore || 80;
+    return (
+      <div className="container" style={{ paddingTop: '36px', maxWidth: '720px' }}>
+        <div style={{ marginBottom: '18px' }}>
+          <Link href="/knowledge" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <ChevronLeft size={16} />
+            <span>กลับคลังความรู้</span>
+          </Link>
+        </div>
+
+        <div className="glass-panel" style={{ padding: '32px 28px', borderTop: '4px solid var(--cyan-accent)', textAlign: 'center' }}>
+          <div style={{
+            width: '68px',
+            height: '68px',
+            borderRadius: '50%',
+            background: 'rgba(20, 184, 166, 0.16)',
+            border: '2px solid rgba(20, 184, 166, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            margin: '0 auto 16px',
+            color: 'var(--cyan-accent)'
+          }}>
+            <Play size={30} />
+          </div>
+
+          <span className="badge badge-blue" style={{ marginBottom: '10px' }}>
+            {exam?.category || 'แบบทดสอบความรู้ระเบียบ ทบ.'}
+          </span>
+
+          <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#fff', margin: '8px 0 10px' }}>
+            {exam?.title || 'แบบทดสอบความรู้ระเบียบสินไหมทดแทน ทบ.'}
+          </h1>
+
+          <p style={{ color: 'var(--text-muted)', fontSize: '14px', maxWidth: '560px', margin: '0 auto 24px', lineHeight: 1.65 }}>
+            {exam?.instructions || exam?.description || 'โปรดตรวจสอบความพร้อมก่อนกดปุ่มเริ่มทำแบบทดสอบ เมื่อท่านกดปุ่ม "เริ่มทำแบบทดสอบ" ระบบจะเริ่มนับเวลาถอยหลังทันที'}
+          </p>
+
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+            gap: '12px',
+            marginBottom: '26px',
+            textAlign: 'center'
+          }}>
+            <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-glass)' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>จำนวนข้อสอบ</div>
+              <div style={{ fontSize: '22px', fontWeight: 800, color: '#fff', marginTop: '4px' }}>{questions.length} ข้อ</div>
+            </div>
+            <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.3)' }}>
+              <div style={{ fontSize: '12px', color: '#fde68a' }}>เวลาทำแบบทดสอบ</div>
+              <div style={{ fontSize: '22px', fontWeight: 800, color: '#fcd34d', marginTop: '4px' }}>{timeLimitMinutes} นาที</div>
+            </div>
+            <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.3)' }}>
+              <div style={{ fontSize: '12px', color: '#a7f3d0' }}>เกณฑ์คะแนนผ่าน</div>
+              <div style={{ fontSize: '22px', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>{passingScore}%</div>
+            </div>
+          </div>
+
+          <div style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: 'rgba(56, 189, 248, 0.08)',
+            border: '1px solid rgba(56, 189, 248, 0.28)',
+            color: '#bae6fd',
+            fontSize: '12.5px',
+            marginBottom: '24px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}>
+            <Clock size={15} />
+            <span>ขณะนี้เวลายังไม่เริ่มเดิน • ระบบจะเริ่มนับถอยหลัง <strong>{fmtTime(timeLeft)}</strong> เมื่อท่านกดปุ่มเริ่มทำแบบทดสอบ</span>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleStartExam}
+              className="btn btn-primary"
+              style={{
+                padding: '13px 32px',
+                fontSize: '15.5px',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                cursor: 'pointer',
+                boxShadow: '0 6px 22px rgba(20, 184, 166, 0.4)'
+              }}
+            >
+              <Play size={18} />
+              <span>กดเริ่มทำแบบทดสอบ (เริ่มนับเวลาถอยหลัง)</span>
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
