@@ -39,6 +39,8 @@ function getLocalIp() {
 app.prepare().then(async () => {
   const { getSessionPayloadFromCookieHeader } = await import('./lib/security.js');
   const { db } = await import('./lib/db.js');
+  const { extractClientInfo } = await import('./lib/client-info.js');
+  const { presenceStore } = await import('./lib/presence.js');
   try {
     await db.ensureReady({ forceRefresh: false });
     console.log('✅ PostgreSQL Database initialized & synchronized');
@@ -49,6 +51,34 @@ app.prepare().then(async () => {
   const server = createServer(async (req, res) => {
     try {
       const parsedUrl = parse(req.url, true);
+      const pathname = parsedUrl.pathname || '/';
+      // ตรวจจับ Bot/Crawler ที่เข้าเยี่ยมชมหน้าเว็บพอร์ทัลโดยไม่รัน JavaScript (เช่น Googlebot, curl, GPTBot)
+      if (
+        req.method === 'GET' &&
+        !pathname.startsWith('/_next') &&
+        !pathname.startsWith('/api') &&
+        !pathname.startsWith('/socket.io') &&
+        !/\.(ico|png|jpg|jpeg|svg|css|js|woff2?|map|webp|pdf)$/i.test(pathname)
+      ) {
+        try {
+          const fakeReq = {
+            headers: {
+              get: (name) => {
+                const v = req.headers[String(name || '').toLowerCase()];
+                return Array.isArray(v) ? v.join(', ') : (v || null);
+              }
+            }
+          };
+          const clientInfo = extractClientInfo(fakeReq);
+          if (clientInfo.isBot) {
+            presenceStore.recordHeartbeat({
+              path: pathname,
+              user: null,
+              clientInfo
+            });
+          }
+        } catch {}
+      }
       await handle(req, res, parsedUrl);
     } catch (err) {
       console.error('Error occurred handling', req.url, err);

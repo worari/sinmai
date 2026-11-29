@@ -9,6 +9,7 @@ import MobileBottomNav from '@/components/MobileBottomNav';
 import StatusModal from '@/components/StatusModal';
 import NotificationToast from '@/components/NotificationToast';
 import PdpaConsentBanner from '@/components/PdpaConsentBanner';
+import { getOrCreatePresenceSessionId } from '@/components/LivePresenceMonitor';
 import Link from 'next/link';
 import { Shield, Lock, LogIn, ArrowLeft, UserCheck } from 'lucide-react';
 
@@ -110,6 +111,53 @@ export default function AppShell({ children }) {
   useEffect(() => {
     setMobileDrawerOpen(false);
   }, [pathname]);
+
+  // ส่ง Heartbeat รายงานสถานะผู้กำลังใช้งานระบบ (Online Presence + หน่วยสังกัด + ตรวจจับ Bot)
+  useEffect(() => {
+    const sid = getOrCreatePresenceSessionId();
+    if (!sid) return;
+
+    const sendHeartbeat = () => {
+      fetch('/api/presence', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: sid,
+          path: pathname || '/',
+          action: 'ping'
+        })
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.success) {
+            window.dispatchEvent(new CustomEvent('rta_presence_snapshot', { detail: data }));
+          }
+        })
+        .catch(() => {});
+    };
+
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 30000);
+
+    const handleLeave = () => {
+      try {
+        if (navigator.sendBeacon) {
+          const blob = new Blob(
+            [JSON.stringify({ sessionId: sid, path: pathname || '/', action: 'leave' })],
+            { type: 'application/json' }
+          );
+          navigator.sendBeacon('/api/presence', blob);
+        }
+      } catch {}
+    };
+
+    window.addEventListener('beforeunload', handleLeave);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('beforeunload', handleLeave);
+    };
+  }, [pathname, currentUser?.id, currentUser?.unitId]);
 
   // ตรวจสอบสิทธิการใช้งานระบบจากสถานะแบบทดสอบความรู้ (ผ่าน=ใช้งานได้, ไม่ผ่าน=ใช้งานไม่ได้)
   useEffect(() => {

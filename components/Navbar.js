@@ -32,6 +32,7 @@ import {
   canViewClientNotification,
   isNotificationSoundEnabled
 } from '@/lib/socket-client';
+import LivePresenceMonitor from '@/components/LivePresenceMonitor';
 
 export default function Navbar({ 
   currentUser: propUser, 
@@ -395,10 +396,13 @@ export default function Navbar({
           </div>
         )}
 
-        {/* Right Tools: Theme Switcher, Notifications, User/Login Actions */}
+        {/* Right Tools: Live Online Counter, Theme Switcher, Notifications, User/Login Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', position: 'relative' }}>
+
+          {/* 🟢 ปุ่มนับจำนวนผู้กำลังใช้งานออนไลน์ + ตรวจสอบ Bot */}
+          <LivePresenceMonitor variant="navbar" />
           
-          {/* 🌿 Theme Selector Dropdown (เขียวคราม / กรมท่า-ทอง / สว่าง) */}
+          {/* 🌿 Theme Selector Dropdown (เขียวคราม / ฟ้าคราม) */}
           <div style={{ position: 'relative' }}>
             <button
               onClick={() => {

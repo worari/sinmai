@@ -39,6 +39,7 @@ import {
 import { formatThaiDate } from '@/lib/thai-utils';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
+import LivePresenceMonitor from '@/components/LivePresenceMonitor';
 
 export default function PortalHomePage() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -551,6 +552,9 @@ export default function PortalHomePage() {
           pointerEvents: 'none'
         }}></div>
       </div>
+
+      {/* ระบบนับจำนวนผู้กำลังใช้งาน แสดงหน่วยสังกัด ณ ปัจจุบัน และตรวจสอบ Bot เข้าเยี่ยมชมหน้า Portal */}
+      <LivePresenceMonitor variant="portal" />
 
       {/* สรุปสิทธิประโยชน์เงินประกันชีวิต 2 ระดับ */}
       <div style={{ marginBottom: '32px' }}>
