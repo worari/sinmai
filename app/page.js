@@ -553,9 +553,6 @@ export default function PortalHomePage() {
         }}></div>
       </div>
 
-      {/* ระบบนับจำนวนผู้กำลังใช้งาน แสดงหน่วยสังกัด ณ ปัจจุบัน และตรวจสอบ Bot เข้าเยี่ยมชมหน้า Portal */}
-      <LivePresenceMonitor variant="portal" />
-
       {/* สรุปสิทธิประโยชน์เงินประกันชีวิต 2 ระดับ */}
       <div style={{ marginBottom: '32px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
@@ -1023,6 +1020,9 @@ export default function PortalHomePage() {
           ))}
         </div>
       </div>
+
+      {/* ระบบนับจำนวนผู้กำลังใช้งาน แสดงหน่วยสังกัด ธงชาติ/ประเทศผู้เข้าชม และเฝ้าระวัง Bot (ด้านล่างสุดของหน้า Portal) */}
+      <LivePresenceMonitor variant="portal" />
 
       {/* ========================================================================= */}
       {/* MODAL: พรีวิวเอกสารคู่มือและแบบฟอร์มทางการ (Document Preview Modal) */}

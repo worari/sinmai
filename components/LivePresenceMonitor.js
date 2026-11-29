@@ -1,7 +1,7 @@
 // components/LivePresenceMonitor.js
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Activity,
   Users,
@@ -15,11 +15,16 @@ import {
   Wifi,
   RefreshCw,
   ShieldCheck,
+  ShieldAlert,
   AlertTriangle,
   X,
-  Clock
+  Clock,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { getSocketClient } from '@/lib/socket-client';
+
+const PAGE_SIZE = 5;
 
 export function getOrCreatePresenceSessionId() {
   if (typeof window === 'undefined') return '';
@@ -51,21 +56,180 @@ function formatTimeShort(iso) {
   }
 }
 
+function ThreatBadge({ level, isForeign }) {
+  if (level === 'HIGH') {
+    return (
+      <span style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        fontSize: '10px',
+        fontWeight: 700,
+        padding: '2px 7px',
+        borderRadius: '999px',
+        background: 'rgba(239, 68, 68, 0.2)',
+        border: '1px solid rgba(239, 68, 68, 0.45)',
+        color: '#fca5a5'
+      }}>
+        <ShieldAlert size={11} />
+        เสี่ยงสูง / เฝ้าระวังโจมตี
+      </span>
+    );
+  }
+  if (level === 'MEDIUM') {
+    return (
+      <span style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        fontSize: '10px',
+        fontWeight: 700,
+        padding: '2px 7px',
+        borderRadius: '999px',
+        background: 'rgba(245, 158, 11, 0.18)',
+        border: '1px solid rgba(245, 158, 11, 0.4)',
+        color: '#fcd34d'
+      }}>
+        <AlertTriangle size={11} />
+        เฝ้าระวัง (อัตโนมัติ)
+      </span>
+    );
+  }
+  if (isForeign) {
+    return (
+      <span style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        fontSize: '10px',
+        fontWeight: 600,
+        padding: '2px 7px',
+        borderRadius: '999px',
+        background: 'rgba(245, 158, 11, 0.14)',
+        border: '1px solid rgba(245, 158, 11, 0.35)',
+        color: '#fde68a'
+      }}>
+        ต่างประเทศ
+      </span>
+    );
+  }
+  return null;
+}
+
+function MiniPagination({ page, totalItems, pageSize = PAGE_SIZE, onPageChange }) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalItems <= pageSize) return null;
+
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const startIdx = (safePage - 1) * pageSize + 1;
+  const endIdx = Math.min(safePage * pageSize, totalItems);
+
+  const pageNumbers = [];
+  const maxVisible = 5;
+  let startP = Math.max(1, safePage - 2);
+  let endP = Math.min(totalPages, startP + maxVisible - 1);
+  if (endP - startP + 1 < maxVisible) {
+    startP = Math.max(1, endP - maxVisible + 1);
+  }
+  for (let p = startP; p <= endP; p++) pageNumbers.push(p);
+
+  return (
+    <div style={{
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: '10px',
+      marginTop: '12px',
+      paddingTop: '10px',
+      borderTop: '1px solid var(--border-glass)',
+      fontSize: '12px'
+    }}>
+      <div style={{ color: 'var(--text-dim)' }}>
+        แสดง <strong style={{ color: '#fff' }}>{startIdx}–{endIdx}</strong> จากทั้งหมด{' '}
+        <strong style={{ color: '#fff' }}>{totalItems}</strong> รายการ (หน้า {safePage}/{totalPages})
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => onPageChange(safePage - 1)}
+          disabled={safePage <= 1}
+          className="btn btn-secondary btn-sm"
+          style={{ padding: '4px 9px', opacity: safePage <= 1 ? 0.45 : 1, cursor: safePage <= 1 ? 'not-allowed' : 'pointer' }}
+        >
+          <ChevronLeft size={13} />
+          <span>ก่อนหน้า</span>
+        </button>
+
+        {pageNumbers.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onPageChange(p)}
+            className={`btn btn-sm ${p === safePage ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ minWidth: '30px', padding: '4px 8px', cursor: 'pointer' }}
+          >
+            {p}
+          </button>
+        ))}
+
+        <button
+          type="button"
+          onClick={() => onPageChange(safePage + 1)}
+          disabled={safePage >= totalPages}
+          className="btn btn-secondary btn-sm"
+          style={{ padding: '4px 9px', opacity: safePage >= totalPages ? 0.45 : 1, cursor: safePage >= totalPages ? 'not-allowed' : 'pointer' }}
+        >
+          <span>ถัดไป</span>
+          <ChevronRight size={13} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
   const [activeTab, setActiveTab] = useState('users'); // 'users' | 'bots'
+  const [usersPage, setUsersPage] = useState(1);
+  const [botsPage, setBotsPage] = useState(1);
+
   const summary = data?.summary || {
     totalOnline: 0,
     authenticatedOnline: 0,
     guestsOnline: 0,
     activeUnitsCount: 0,
     botsOnline: 0,
-    botsDetected24h: 0
+    botsDetected24h: 0,
+    foreignVisitorsCount: 0,
+    foreignBotsCount: 0,
+    highThreatBotsCount: 0,
+    countriesCount: 0
   };
   const selfInfo = data?.self || null;
   const onlineUsers = data?.onlineUsers || [];
   const onlineGuests = data?.onlineGuests || [];
   const activeUnits = data?.activeUnits || [];
+  const countryStats = data?.countryStats || [];
   const recentBots = data?.recentBots || [];
+
+  const combinedOnline = useMemo(
+    () => [
+      ...onlineUsers.map((u) => ({ ...u, _rowType: 'officer' })),
+      ...onlineGuests.map((g) => ({ ...g, _rowType: 'guest' }))
+    ],
+    [onlineUsers, onlineGuests]
+  );
+
+  const totalUserPages = Math.max(1, Math.ceil(combinedOnline.length / PAGE_SIZE));
+  const safeUsersPage = Math.min(usersPage, totalUserPages);
+  const paginatedUsers = combinedOnline.slice((safeUsersPage - 1) * PAGE_SIZE, safeUsersPage * PAGE_SIZE);
+
+  const totalBotPages = Math.max(1, Math.ceil(recentBots.length / PAGE_SIZE));
+  const safeBotsPage = Math.min(botsPage, totalBotPages);
+  const paginatedBots = recentBots.slice((safeBotsPage - 1) * PAGE_SIZE, safeBotsPage * PAGE_SIZE);
+
+  const hasSecurityAlert = (summary.highThreatBotsCount || 0) > 0 || (summary.foreignBotsCount || 0) > 0;
 
   return (
     <div>
@@ -95,7 +259,7 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <h3 style={{ margin: 0, fontSize: compact ? '15px' : '16.5px', fontWeight: 700, color: '#fff' }}>
-                ระบบตรวจนับผู้กำลังใช้งาน & ตรวจสอบ Bot ณ ปัจจุบัน (Live Monitor)
+                ระบบตรวจนับผู้กำลังใช้งาน, ประเทศผู้เข้าชม & เฝ้าระวัง Bot (Live Security Monitor)
               </h3>
               <span style={{
                 display: 'inline-flex',
@@ -114,7 +278,7 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
               </span>
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '2px' }}>
-              แสดงผู้ใช้งานที่กำลังออนไลน์ หน่วยสังกัดที่เข้าใช้งาน อุปกรณ์ ไอพี พิกัดสถานที่ และตรวจจับ Bot อัตโนมัติ
+              แสดงผู้ใช้งานออนไลน์ หน่วยสังกัด ธงชาติ/ประเทศทั่วโลก อุปกรณ์ IP และตรวจจับ Bot/ผู้ไม่หวังดีแบบ Real-time
             </div>
           </div>
         </div>
@@ -136,7 +300,7 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
         gap: '12px',
-        marginBottom: '16px'
+        marginBottom: '14px'
       }}>
         <div style={{
           padding: '14px 16px',
@@ -179,40 +343,67 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
         }}>
           <div style={{ fontSize: '11.5px', color: '#fde68a', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
             <Globe size={14} />
-            <span>ผู้เยี่ยมชมหน้าพอร์ทัล</span>
+            <span>ประเทศที่เข้าชม / ต่างประเทศ</span>
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#fff' }}>
-            {summary.guestsOnline} <span style={{ fontSize: '12.5px', fontWeight: 500, color: '#fef08a' }}>คน</span>
+            {summary.countriesCount || countryStats.length}{' '}
+            <span style={{ fontSize: '12px', fontWeight: 500, color: summary.foreignVisitorsCount > 0 ? '#fcd34d' : '#fef08a' }}>
+              ประเทศ {summary.foreignVisitorsCount > 0 ? `(ต่างชาติ ${summary.foreignVisitorsCount})` : '(ในไทย)'}
+            </span>
           </div>
         </div>
 
         <div style={{
           padding: '14px 16px',
           borderRadius: '10px',
-          background: summary.botsDetected24h > 0 ? 'rgba(244, 63, 94, 0.1)' : 'rgba(148, 163, 184, 0.08)',
-          border: summary.botsDetected24h > 0 ? '1px solid rgba(244, 63, 94, 0.35)' : '1px solid rgba(148, 163, 184, 0.22)'
+          background: hasSecurityAlert ? 'rgba(239, 68, 68, 0.12)' : (summary.botsDetected24h > 0 ? 'rgba(244, 63, 94, 0.08)' : 'rgba(148, 163, 184, 0.08)'),
+          border: hasSecurityAlert ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid rgba(148, 163, 184, 0.22)'
         }}>
-          <div style={{ fontSize: '11.5px', color: summary.botsDetected24h > 0 ? '#fda4af' : '#cbd5e1', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+          <div style={{ fontSize: '11.5px', color: hasSecurityAlert ? '#fca5a5' : '#cbd5e1', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
             <Bot size={14} />
-            <span>Bot ที่ตรวจพบ (24 ชม.)</span>
+            <span>Bot / เฝ้าระวังโจมตี (24 ชม.)</span>
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#fff' }}>
             {summary.botsDetected24h}{' '}
-            <span style={{ fontSize: '12px', fontWeight: 500, color: summary.botsOnline > 0 ? '#fda4af' : '#cbd5e1' }}>
-              รายการ {summary.botsOnline > 0 ? `(กำลังเข้า ${summary.botsOnline})` : ''}
+            <span style={{ fontSize: '12px', fontWeight: 500, color: hasSecurityAlert ? '#fca5a5' : '#cbd5e1' }}>
+              {summary.highThreatBotsCount > 0 ? `(เสี่ยงสูง ${summary.highThreatBotsCount})` : 'รายการ'}
             </span>
           </div>
         </div>
       </div>
 
+      {/* Foreign / High-Threat Security Alert Banner */}
+      {hasSecurityAlert && (
+        <div style={{
+          padding: '10px 14px',
+          borderRadius: '10px',
+          background: 'rgba(239, 68, 68, 0.14)',
+          border: '1px solid rgba(239, 68, 68, 0.45)',
+          color: '#fecaca',
+          fontSize: '12.5px',
+          marginBottom: '12px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          flexWrap: 'wrap'
+        }}>
+          <ShieldAlert size={16} color="#f87171" style={{ flexShrink: 0 }} />
+          <span>
+            <strong>แจ้งเตือนเฝ้าระวังไซเบอร์:</strong> ตรวจพบ Bot จากต่างประเทศ{' '}
+            <strong>{summary.foreignBotsCount}</strong> รายการ
+            {summary.highThreatBotsCount > 0 ? ` (ระดับเสี่ยงสูง/สแกนเนอร์ ${summary.highThreatBotsCount} รายการ)` : ''} — กดแท็บ &quot;ตรวจสอบ Bot เข้าเยี่ยมชม&quot; เพื่อดูธงชาติ ประเทศ IP และเส้นทางที่ถูกเรียก
+          </span>
+        </div>
+      )}
+
       {/* Current Visitor Connection Info Strip */}
       {selfInfo && (
         <div style={{
-          padding: '11px 14px',
+          padding: '10px 14px',
           borderRadius: '10px',
           background: 'rgba(255, 255, 255, 0.03)',
           border: '1px solid var(--border-glass)',
-          marginBottom: '14px',
+          marginBottom: '12px',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
@@ -233,14 +424,74 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
             <DeviceIcon deviceType={selfInfo.deviceType} size={13} />
             <span>{selfInfo.device}</span>
           </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#7dd3fc' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#7dd3fc', fontFamily: 'monospace' }}>
             <Wifi size={13} />
             <span>IP: {selfInfo.ip}</span>
           </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#fde68a' }}>
-            <MapPin size={13} />
-            <span>สถานที่: {selfInfo.location}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fde68a' }}>
+            <span style={{ fontSize: '15px', lineHeight: 1 }}>{selfInfo.flag || '🌐'}</span>
+            <span>
+              {selfInfo.countryName || 'กำลังตรวจสอบ'} • {selfInfo.location}
+            </span>
           </span>
+        </div>
+      )}
+
+      {/* Geo / Country Breakdown Bar (ธงชาติ & ภูมิภาคทั่วโลก) */}
+      {countryStats.length > 0 && (
+        <div style={{ marginBottom: '12px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Globe size={13} color="var(--cyan-accent)" />
+            <span>วิเคราะห์ประเทศผู้เข้าชมจากทั่วโลก (แยกธงชาติ &amp; เฝ้าระวังต่างประเทศ):</span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {countryStats.map((c) => (
+              <span
+                key={c.countryCode || c.countryName}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  background: c.isForeign ? 'rgba(245, 158, 11, 0.14)' : 'rgba(56, 189, 248, 0.12)',
+                  border: c.isForeign ? '1px solid rgba(245, 158, 11, 0.38)' : '1px solid rgba(56, 189, 248, 0.3)',
+                  color: c.isForeign ? '#fde68a' : '#bae6fd'
+                }}
+                title={c.continent ? `ภูมิภาค: ${c.continent}` : undefined}
+              >
+                <span style={{ fontSize: '15px', lineHeight: 1 }}>{c.flag || '🌐'}</span>
+                <span>{c.countryName}</span>
+                {c.continent && (
+                  <span style={{ fontSize: '10px', opacity: 0.78 }}>({c.continent})</span>
+                )}
+                {c.visitors > 0 && (
+                  <span style={{
+                    background: 'rgba(16, 185, 129, 0.28)',
+                    color: '#fff',
+                    padding: '1px 6px',
+                    borderRadius: '999px',
+                    fontSize: '10.5px'
+                  }}>
+                    👤 {c.visitors}
+                  </span>
+                )}
+                {c.bots > 0 && (
+                  <span style={{
+                    background: 'rgba(239, 68, 68, 0.35)',
+                    color: '#fecaca',
+                    padding: '1px 6px',
+                    borderRadius: '999px',
+                    fontSize: '10.5px'
+                  }}>
+                    🤖 {c.bots}
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
@@ -293,7 +544,7 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
           style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <Users size={14} />
-          <span>ผู้กำลังใช้งาน & สังกัดหน่วย ({onlineUsers.length + onlineGuests.length})</span>
+          <span>ผู้กำลังใช้งาน &amp; สังกัดหน่วย ({combinedOnline.length})</span>
         </button>
         <button
           type="button"
@@ -302,197 +553,205 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
           style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <Bot size={14} />
-          <span>ตรวจสอบ Bot เข้าเยี่ยมชม ({recentBots.length})</span>
+          <span>ตรวจสอบ Bot &amp; ผู้ไม่หวังดี ({recentBots.length})</span>
         </button>
       </div>
 
-      {/* Tab 1: Active Users & Guests Table */}
+      {/* Tab 1: Active Users & Guests Table (5 rows/page + Pagination) */}
       {activeTab === 'users' && (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="data-table" style={{ width: '100%', fontSize: '12.5px' }}>
-            <thead>
-              <tr>
-                <th>ผู้ใช้งาน / สถานะ</th>
-                <th>หน่วยสังกัด ณ ปัจจุบัน</th>
-                <th>หน้าที่กำลังใช้งาน</th>
-                <th>อุปกรณ์</th>
-                <th>IP Address</th>
-                <th>สถานที่ (Location)</th>
-                <th>อัปเดตล่าสุด</th>
-              </tr>
-            </thead>
-            <tbody>
-              {onlineUsers.length === 0 && onlineGuests.length === 0 ? (
+        <>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table" style={{ width: '100%', fontSize: '12.5px' }}>
+              <thead>
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '20px', color: 'var(--text-dim)' }}>
-                    กำลังเชื่อมต่อข้อมูลผู้ใช้งานออนไลน์...
-                  </td>
+                  <th>ผู้ใช้งาน / สถานะ</th>
+                  <th>หน่วยสังกัด ณ ปัจจุบัน</th>
+                  <th>หน้าที่กำลังใช้งาน</th>
+                  <th>อุปกรณ์</th>
+                  <th>IP Address</th>
+                  <th>ประเทศ / สถานที่ (Location)</th>
+                  <th>อัปเดตล่าสุด</th>
                 </tr>
-              ) : (
-                <>
-                  {onlineUsers.map((u) => (
-                    <tr key={u.sessionId}>
+              </thead>
+              <tbody>
+                {paginatedUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '20px', color: 'var(--text-dim)' }}>
+                      กำลังเชื่อมต่อข้อมูลผู้ใช้งานออนไลน์...
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedUsers.map((item) => (
+                    <tr key={item.sessionId}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                          <span className="live-dot" style={{ width: '7px', height: '7px', flexShrink: 0 }}></span>
+                          {item._rowType === 'officer' ? (
+                            <span className="live-dot" style={{ width: '7px', height: '7px', flexShrink: 0 }}></span>
+                          ) : (
+                            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#fbbf24', flexShrink: 0 }}></span>
+                          )}
                           <div>
-                            <div style={{ fontWeight: 700, color: '#fff' }}>
-                              {u.name} {u.isSelf && <span style={{ fontSize: '10.5px', color: '#34d399' }}>(คุณ)</span>}
+                            <div style={{ fontWeight: item._rowType === 'officer' ? 700 : 600, color: item._rowType === 'officer' ? '#fff' : '#e2e8f0' }}>
+                              {item._rowType === 'officer' ? item.name : 'ผู้เยี่ยมชมพอร์ทัล'}{' '}
+                              {item.isSelf && <span style={{ fontSize: '10.5px', color: '#34d399' }}>(คุณ)</span>}
                             </div>
-                            <div style={{ fontSize: '11px', color: 'var(--gold-light)' }}>{u.roleLabel}</div>
+                            <div style={{ fontSize: '11px', color: item._rowType === 'officer' ? 'var(--gold-light)' : 'var(--text-dim)' }}>
+                              {item._rowType === 'officer' ? item.roleLabel : 'บุคคลทั่วไป / ทายาท (Human)'}
+                            </div>
                           </div>
                         </div>
                       </td>
                       <td>
-                        <span style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          background: 'rgba(20, 184, 166, 0.14)',
-                          border: '1px solid rgba(20, 184, 166, 0.3)',
-                          color: '#99f6e4',
-                          fontWeight: 600,
-                          fontSize: '11.5px'
-                        }}>
-                          <Building2 size={12} />
-                          <span>{u.unitName}</span>
-                        </span>
+                        {item._rowType === 'officer' ? (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            background: 'rgba(20, 184, 166, 0.14)',
+                            border: '1px solid rgba(20, 184, 166, 0.3)',
+                            color: '#99f6e4',
+                            fontWeight: 600,
+                            fontSize: '11.5px'
+                          }}>
+                            <Building2 size={12} />
+                            <span>{item.unitName}</span>
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--text-dim)' }}>ผู้เยี่ยมชมหน้าพอร์ทัล</span>
+                        )}
                       </td>
-                      <td style={{ color: '#e2e8f0' }}>{u.pageLabel}</td>
+                      <td style={{ color: '#e2e8f0' }}>{item.pageLabel}</td>
                       <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#cbd5e1' }}>
-                          <DeviceIcon deviceType={u.deviceType} size={13} />
-                          <span>{u.device}</span>
+                          <DeviceIcon deviceType={item.deviceType} size={13} />
+                          <span>{item.device}</span>
                         </span>
                       </td>
-                      <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>{u.ip}</td>
+                      <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>{item.ip}</td>
                       <td>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fde68a' }}>
-                          <MapPin size={12} />
-                          <span>{u.location}</span>
-                        </span>
-                      </td>
-                      <td style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Clock size={11} />
-                          {formatTimeShort(u.lastSeenAt)}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  {onlineGuests.map((g) => (
-                    <tr key={g.sessionId}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#fbbf24', flexShrink: 0 }}></span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '16px', lineHeight: 1 }} title={item.countryName || ''}>
+                            {item.flag || '🌐'}
+                          </span>
                           <div>
-                            <div style={{ fontWeight: 600, color: '#e2e8f0' }}>
-                              ผู้เยี่ยมชมพอร์ทัล {g.isSelf && <span style={{ fontSize: '10.5px', color: '#34d399' }}>(คุณ)</span>}
+                            <div style={{ color: item.isForeign ? '#fcd34d' : '#fde68a', fontWeight: 600, fontSize: '12px' }}>
+                              {item.countryName || 'ไม่ทราบประเทศ'}
+                              {item.continent ? ` • ${item.continent}` : ''}
                             </div>
-                            <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>บุคคลทั่วไป / ทายาท (Human)</div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <MapPin size={10} />
+                              <span>{item.location}</span>
+                            </div>
                           </div>
+                          <ThreatBadge level={item.threatLevel} isForeign={item.isForeign} />
                         </div>
                       </td>
-                      <td style={{ color: 'var(--text-dim)' }}>ผู้เยี่ยมชมหน้าพอร์ทัล</td>
-                      <td style={{ color: '#e2e8f0' }}>{g.pageLabel}</td>
-                      <td>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#cbd5e1' }}>
-                          <DeviceIcon deviceType={g.deviceType} size={13} />
-                          <span>{g.device}</span>
-                        </span>
-                      </td>
-                      <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>{g.ip}</td>
-                      <td>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fde68a' }}>
-                          <MapPin size={12} />
-                          <span>{g.location}</span>
-                        </span>
-                      </td>
                       <td style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                           <Clock size={11} />
-                          {formatTimeShort(g.lastSeenAt)}
+                          {formatTimeShort(item.lastSeenAt)}
                         </span>
                       </td>
                     </tr>
-                  ))}
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <MiniPagination
+            page={safeUsersPage}
+            totalItems={combinedOnline.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setUsersPage}
+          />
+        </>
       )}
 
-      {/* Tab 2: Bot Detection Table */}
+      {/* Tab 2: Bot Detection Table (5 rows/page + Pagination) */}
       {activeTab === 'bots' && (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="data-table" style={{ width: '100%', fontSize: '12.5px' }}>
-            <thead>
-              <tr>
-                <th>ชื่อ Bot / ประเภท</th>
-                <th>เส้นทางที่เข้าชม</th>
-                <th>อุปกรณ์ / User-Agent</th>
-                <th>IP Address</th>
-                <th>สถานที่ (Location)</th>
-                <th>จำนวนครั้ง</th>
-                <th>พบล่าสุด</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentBots.length === 0 ? (
+        <>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table" style={{ width: '100%', fontSize: '12.5px' }}>
+              <thead>
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#6ee7b7' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
-                      <ShieldCheck size={16} />
-                      <span>ยังไม่พบ Bot หรือโปรแกรมอัตโนมัติเข้าเยี่ยมชมเว็บไซต์ในช่วง 24 ชั่วโมงที่ผ่านมา</span>
-                    </div>
-                  </td>
+                  <th>ชื่อ Bot / ระดับความเสี่ยง</th>
+                  <th>เส้นทางที่เข้าชม</th>
+                  <th>อุปกรณ์ / User-Agent</th>
+                  <th>IP Address</th>
+                  <th>ประเทศ / สถานที่ (Location)</th>
+                  <th>จำนวนครั้ง</th>
+                  <th>พบล่าสุด</th>
                 </tr>
-              ) : (
-                recentBots.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                        <Bot size={15} color="#fb7185" />
-                        <div>
-                          <div style={{ fontWeight: 700, color: '#fda4af' }}>
-                            {b.botName}{' '}
-                            {b.isOnline && (
-                              <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', background: 'rgba(244,63,94,0.2)', color: '#fda4af' }}>
-                                กำลังเข้า
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{b.botCategory}</div>
-                        </div>
+              </thead>
+              <tbody>
+                {paginatedBots.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#6ee7b7' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                        <ShieldCheck size={16} />
+                        <span>ยังไม่พบ Bot หรือผู้ไม่หวังดีเข้าเยี่ยมชมเว็บไซต์ในช่วง 24 ชั่วโมงที่ผ่านมา</span>
                       </div>
                     </td>
-                    <td style={{ color: '#e2e8f0' }}>{b.lastPageLabel || b.lastPath}</td>
-                    <td>
-                      <div style={{ color: '#cbd5e1' }}>{b.device}</div>
-                      {b.userAgent && (
-                        <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={b.userAgent}>
-                          {b.userAgent}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>{b.ip}</td>
-                    <td>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fde68a' }}>
-                        <MapPin size={12} />
-                        <span>{b.location}</span>
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#fff' }}>{b.hits} ครั้ง</td>
-                    <td style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>{formatTimeShort(b.lastSeenAt)}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : (
+                  paginatedBots.map((b) => (
+                    <tr key={b.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px' }}>
+                          <Bot size={15} color={b.threatLevel === 'HIGH' ? '#f87171' : '#fb7185'} style={{ marginTop: '2px', flexShrink: 0 }} />
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#fda4af', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span>{b.botName}</span>
+                              {b.isOnline && (
+                                <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', background: 'rgba(244,63,94,0.2)', color: '#fda4af' }}>
+                                  กำลังเข้า
+                                </span>
+                              )}
+                              <ThreatBadge level={b.threatLevel} isForeign={b.isForeign} />
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '2px' }}>{b.botCategory}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ color: '#e2e8f0' }}>{b.lastPageLabel || b.lastPath}</td>
+                      <td>
+                        <div style={{ color: '#cbd5e1' }}>{b.device}</div>
+                        {b.userAgent && (
+                          <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', maxWidth: '210px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={b.userAgent}>
+                            {b.userAgent}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>{b.ip}</td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '16px', lineHeight: 1 }}>{b.flag || '🌐'}</span>
+                          <div>
+                            <div style={{ color: b.isForeign ? '#fca5a5' : '#fde68a', fontWeight: 600, fontSize: '12px' }}>
+                              {b.countryName || 'ไม่ทราบประเทศ'}
+                              {b.continent ? ` • ${b.continent}` : ''}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{b.location}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ fontWeight: 700, color: '#fff' }}>{b.hits} ครั้ง</td>
+                      <td style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>{formatTimeShort(b.lastSeenAt)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <MiniPagination
+            page={safeBotsPage}
+            totalItems={recentBots.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setBotsPage}
+          />
+        </>
       )}
     </div>
   );
@@ -539,7 +798,7 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
     const socket = getSocketClient();
     const onPresenceUpdated = (summary) => {
       if (summary) {
-        setData((prev) => (prev ? { ...prev, summary } : { summary, onlineUsers: [], onlineGuests: [], activeUnits: [], recentBots: [] }));
+        setData((prev) => (prev ? { ...prev, summary } : { summary, onlineUsers: [], onlineGuests: [], activeUnits: [], countryStats: [], recentBots: [] }));
       }
     };
     if (socket) {
@@ -580,7 +839,7 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
             cursor: 'pointer',
             whiteSpace: 'nowrap'
           }}
-          title="ดูรายชื่อผู้กำลังใช้งานระบบ สังกัดหน่วย และตรวจสอบ Bot"
+          title="ดูรายชื่อผู้กำลังใช้งานระบบ สังกัดหน่วย ประเทศผู้เข้าชม และตรวจสอบ Bot"
         >
           <span className="live-dot" style={{ width: '7px', height: '7px' }}></span>
           <span>ออนไลน์ {totalOnline}</span>
@@ -617,7 +876,7 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
               className="glass-panel"
               style={{
                 width: '100%',
-                maxWidth: '1040px',
+                maxWidth: '1080px',
                 maxHeight: '88vh',
                 overflowY: 'auto',
                 padding: '22px',
@@ -662,7 +921,8 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
       className="glass-panel"
       style={{
         padding: 'clamp(16px, 3vw, 24px)',
-        marginBottom: '28px',
+        marginTop: '28px',
+        marginBottom: '12px',
         borderTop: '3px solid #10b981'
       }}
     >
