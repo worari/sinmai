@@ -2,6 +2,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   Users,
@@ -198,7 +199,17 @@ function formatCoord(lat, lon) {
 }
 
 function LocationMapModal({ target, onClose }) {
+  useEffect(() => {
+    if (!target) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [target, onClose]);
+
   if (!target || typeof target.lat !== 'number' || typeof target.lon !== 'number') return null;
+  if (typeof document === 'undefined') return null;
   const lat = Number(target.lat);
   const lon = Number(target.lon);
   const delta = 0.08;
@@ -207,7 +218,7 @@ function LocationMapModal({ target, onClose }) {
   const googleMapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
   const osmDirectUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=12/${lat}/${lon}`;
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
       style={{
@@ -326,7 +337,8 @@ function LocationMapModal({ target, onClose }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -1165,6 +1177,16 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
     };
   }, [fetchSnapshot]);
 
+  // ปิดหน้าต่าง Popup เมื่อกดปุ่ม ESC
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen]);
+
   if (variant === 'navbar') {
     const totalOnline = data?.summary?.totalOnline ?? 1;
     const botsCount = data?.summary?.botsDetected24h ?? 0;
@@ -1174,8 +1196,11 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
         <button
           type="button"
           onClick={() => {
-            setModalOpen(true);
-            fetchSnapshot();
+            setModalOpen((prev) => {
+              const next = !prev;
+              if (next) fetchSnapshot();
+              return next;
+            });
           }}
           className="btn btn-secondary btn-sm"
           style={{
@@ -1209,7 +1234,7 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
           )}
         </button>
 
-        {modalOpen && (
+        {modalOpen && typeof document !== 'undefined' && createPortal(
           <div
             onClick={() => setModalOpen(false)}
             style={{
@@ -1231,38 +1256,77 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
                 width: '100%',
                 maxWidth: '1080px',
                 maxHeight: '88vh',
-                overflowY: 'auto',
-                padding: '22px',
-                border: '1px solid rgba(20, 184, 166, 0.4)',
-                position: 'relative'
+                display: 'flex',
+                flexDirection: 'column',
+                border: '1px solid rgba(20, 184, 166, 0.45)',
+                background: 'rgba(4, 20, 23, 0.98)',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.75)',
+                overflow: 'hidden'
               }}
             >
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                style={{
-                  position: 'absolute',
-                  top: '14px',
-                  right: '14px',
-                  background: 'rgba(255,255,255,0.08)',
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  color: '#fff',
-                  borderRadius: '8px',
-                  width: '32px',
-                  height: '32px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer'
-                }}
-                aria-label="ปิดหน้าต่าง"
-              >
-                <X size={16} />
-              </button>
+              {/* แถบหัวหน้าต่างแบบตรึงด้านบนเพื่อให้กดปิดได้เสมอ */}
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '12px 18px',
+                borderBottom: '1px solid var(--border-glass)',
+                background: 'rgba(16, 185, 129, 0.08)',
+                flexShrink: 0
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 700, color: '#6ee7b7' }}>
+                  <span className="live-dot" style={{ width: '8px', height: '8px' }}></span>
+                  <span>ผู้กำลังใช้งานระบบออนไลน์ ({totalOnline} คน)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="btn btn-secondary btn-sm"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 12px',
+                    fontSize: '12px',
+                    borderColor: 'rgba(255,255,255,0.2)',
+                    color: '#fff',
+                    cursor: 'pointer'
+                  }}
+                  aria-label="ปิดหน้าต่าง"
+                >
+                  <X size={15} />
+                  <span>ปิดหน้าต่าง</span>
+                </button>
+              </div>
 
-              <PresencePanelContent data={data} loading={loading} onRefresh={fetchSnapshot} compact />
+              {/* เนื้อหาแบบเลื่อนภายใน */}
+              <div style={{ padding: '20px 22px', overflowY: 'auto', flex: 1 }}>
+                <PresencePanelContent data={data} loading={loading} onRefresh={fetchSnapshot} compact />
+              </div>
+
+              {/* แถบท้ายหน้าต่างสำหรับกดยุบ/ปิด */}
+              <div style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                padding: '10px 18px',
+                borderTop: '1px solid var(--border-glass)',
+                background: 'rgba(2, 12, 16, 0.9)',
+                flexShrink: 0
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '6px 16px', fontSize: '12.5px', gap: '5px' }}
+                >
+                  <X size={14} />
+                  <span>ปิด / ยุบหน้าต่าง</span>
+                </button>
+              </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </>
     );

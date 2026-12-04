@@ -35,13 +35,18 @@ import {
   ShieldAlert,
   FileUp,
   FileCheck2,
-  Users
+  Users,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { formatThaiDate, calculateSlaStatus, validateAttachmentFile, REQUIRED_DOCUMENTS, THAI_BANKS } from '@/lib/thai-utils';
 import { CLAIM_STATUS } from '@/lib/constants';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
+import PaginationBar from '@/components/PaginationBar';
 import { getSocketClient } from '@/lib/socket-client';
+
+const TIMELINE_PER_PAGE = 5;
 
 export default function ClaimDetailPage({ params }) {
   const { id } = params;
@@ -70,6 +75,11 @@ export default function ClaimDetailPage({ params }) {
   const [previewDoc, setPreviewDoc] = useState(null);
   const [previewDocStatus, setPreviewDocStatus] = useState('VERIFIED');
   const [previewDocComment, setPreviewDocComment] = useState('');
+
+  // Audit Trail Timeline Pagination & Detail Modal State
+  const [timelinePage, setTimelinePage] = useState(1);
+  const [showAllTimeline, setShowAllTimeline] = useState(false);
+  const [selectedTimelineItem, setSelectedTimelineItem] = useState(null);
 
   const handleOpenPreviewDoc = (doc) => {
     setPreviewDoc(doc);
@@ -244,6 +254,10 @@ export default function ClaimDetailPage({ params }) {
   };
 
   useEffect(() => {
+    setTimelinePage(1);
+    setShowAllTimeline(false);
+    setSelectedTimelineItem(null);
+
     const saved = localStorage.getItem('rta_user');
     let user = null;
     if (saved) {
@@ -2037,34 +2051,259 @@ export default function ClaimDetailPage({ params }) {
         </div>
       </div>
 
-      {/* Audit Log Timeline */}
-      <div className="glass-panel" style={{ padding: '24px' }}>
-        <h2 style={{ fontSize: '17px', marginBottom: '16px' }}>ประวัติการดำเนินเรื่อง (Audit Trail Timeline)</h2>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {claim.timeline?.map((item, idx) => (
-            <div key={idx} style={{ display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
-              <div style={{
-                width: '12px',
-                height: '12px',
-                borderRadius: '50%',
-                background: 'var(--gold-primary)',
-                marginTop: '6px',
-                flexShrink: 0
-              }}></div>
-              <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 16px', borderRadius: '8px', flex: 1 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ color: '#fff', fontSize: '14px' }}>{item.action}</strong>
-                  <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
-                    {new Date(item.timestamp).toLocaleString('th-TH')}
-                  </span>
+      {/* Audit Log Timeline (แสดงผล 5 แถวต่อหน้า + Pagination + ปุ่มดูรายละเอียดเพิ่มเติม) */}
+      {(() => {
+        const timelineItems = Array.isArray(claim.timeline) ? claim.timeline : [];
+        const totalTimeline = timelineItems.length;
+        const totalTimelinePages = Math.max(1, Math.ceil(totalTimeline / TIMELINE_PER_PAGE));
+        const safeTimelinePage = Math.min(Math.max(1, timelinePage), totalTimelinePages);
+        const startIdx = showAllTimeline ? 0 : (safeTimelinePage - 1) * TIMELINE_PER_PAGE;
+        const visibleTimeline = showAllTimeline
+          ? timelineItems
+          : timelineItems.slice(startIdx, startIdx + TIMELINE_PER_PAGE);
+
+        return (
+          <div className="glass-panel" style={{ padding: '24px' }}>
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
+              marginBottom: '16px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <h2 style={{ fontSize: '17px', margin: 0 }}>ประวัติการดำเนินเรื่อง (Audit Trail Timeline)</h2>
+                <span className="badge badge-blue" style={{ fontSize: '12px' }}>
+                  ทั้งหมด {totalTimeline.toLocaleString('th-TH')} รายการ
+                </span>
+              </div>
+
+              {totalTimeline > TIMELINE_PER_PAGE && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAllTimeline((prev) => !prev);
+                    setTimelinePage(1);
+                  }}
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '12px', gap: '5px', padding: '5px 12px' }}
+                >
+                  {showAllTimeline ? (
+                    <>
+                      <ChevronUp size={14} />
+                      <span>ย่อแสดง 5 แถว/หน้า</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={14} />
+                      <span>ดูรายละเอียดทั้งหมด ({totalTimeline} รายการ)</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {totalTimeline === 0 ? (
+              <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '13.5px' }}>
+                ยังไม่มีประวัติการดำเนินเรื่อง
+              </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {visibleTimeline.map((item, idx) => {
+                    const rowNumber = startIdx + idx + 1;
+                    const remarkText = item?.remark || '';
+                    const isLongRemark = remarkText.length > 140;
+
+                    return (
+                      <div key={`${item?.timestamp || ''}-${rowNumber}`} style={{ display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
+                        <div style={{
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '50%',
+                          background: 'rgba(212, 175, 55, 0.2)',
+                          border: '1px solid var(--gold-primary)',
+                          color: 'var(--gold-light)',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginTop: '4px',
+                          flexShrink: 0
+                        }}>
+                          {rowNumber}
+                        </div>
+                        <div style={{
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--border-glass)',
+                          padding: '12px 16px',
+                          borderRadius: '8px',
+                          flex: 1,
+                          minWidth: 0
+                        }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                            <strong style={{ color: '#fff', fontSize: '14px' }}>{item?.action || '-'}</strong>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
+                                {item?.timestamp ? new Date(item.timestamp).toLocaleString('th-TH') : '-'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTimelineItem({ ...item, rowNumber })}
+                                className="btn btn-secondary btn-sm"
+                                style={{ padding: '3px 9px', fontSize: '11.5px', gap: '4px' }}
+                                title="กดดูรายละเอียดเพิ่มเติมของรายการนี้"
+                              >
+                                <Eye size={12} />
+                                <span>ดูรายละเอียดเพิ่มเติม</span>
+                              </button>
+                            </div>
+                          </div>
+                          <div style={{ fontSize: '13px', color: 'var(--gold-light)', marginTop: '3px' }}>
+                            โดย: {item?.by || '-'}
+                          </div>
+                          {remarkText && (
+                            <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px', lineHeight: 1.5 }}>
+                              {isLongRemark ? `${remarkText.slice(0, 140)}...` : remarkText}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <div style={{ fontSize: '13px', color: 'var(--gold-light)', marginTop: '2px' }}>โดย: {item.by}</div>
-                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>{item.remark}</div>
+
+                {!showAllTimeline && totalTimeline > TIMELINE_PER_PAGE && (
+                  <PaginationBar
+                    currentPage={safeTimelinePage}
+                    totalItems={totalTimeline}
+                    itemsPerPage={TIMELINE_PER_PAGE}
+                    onPageChange={setTimelinePage}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* MODAL: รายละเอียดประวัติการดำเนินเรื่อง (Audit Trail Detail Modal) */}
+      {selectedTimelineItem && (
+        <div
+          onClick={() => setSelectedTimelineItem(null)}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(2, 8, 12, 0.8)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 110,
+            padding: '20px'
+          }}
+        >
+          <div
+            className="glass-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '580px',
+              background: 'rgba(4, 20, 23, 0.98)',
+              border: '1px solid var(--gold-primary)',
+              borderRadius: '14px',
+              overflow: 'hidden',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.75)'
+            }}
+          >
+            <div style={{
+              padding: '16px 20px',
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              background: 'rgba(212, 175, 55, 0.1)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Clock size={18} color="var(--gold-primary)" />
+                <h3 style={{ fontSize: '16px', margin: 0, color: '#fff' }}>
+                  รายละเอียดประวัติการดำเนินเรื่อง (ลำดับที่ {selectedTimelineItem.rowNumber})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTimelineItem(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                title="ปิดหน้าต่าง"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13.5px' }}>
+              <div>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>เลขที่คำร้อง / หน่วยสังกัด</div>
+                <div style={{ color: '#fff', fontWeight: 600 }}>
+                  {claim.trackingCode} • {claim.unitName || '-'}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>รายการดำเนินการ (Action)</div>
+                <div style={{ color: 'var(--gold-primary)', fontWeight: 700, fontSize: '15px' }}>
+                  {selectedTimelineItem.action || '-'}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>ผู้ดำเนินการ</div>
+                  <div style={{ color: 'var(--gold-light)', fontWeight: 500 }}>{selectedTimelineItem.by || '-'}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>วัน-เวลาที่บันทึก</div>
+                  <div style={{ color: '#fff' }}>
+                    {selectedTimelineItem.timestamp ? new Date(selectedTimelineItem.timestamp).toLocaleString('th-TH') : '-'}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '6px' }}>หมายเหตุ / รายละเอียดเพิ่มเติม</div>
+                <div style={{
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid var(--border-glass)',
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  color: '#e2e8f0',
+                  lineHeight: 1.65,
+                  whiteSpace: 'pre-wrap',
+                  maxHeight: '260px',
+                  overflowY: 'auto'
+                }}>
+                  {selectedTimelineItem.remark || 'ไม่มีหมายเหตุเพิ่มเติม'}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTimelineItem(null)}
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '7px 18px' }}
+                >
+                  ปิดหน้าต่าง
+                </button>
               </div>
             </div>
-          ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ========================================================================= */}
       {/* MODAL 1: พรีวิวเอกสารที่หน่วยยื่นเสนอเข้ามา (Document Preview Modal) */}

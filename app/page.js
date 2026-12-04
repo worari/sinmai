@@ -35,11 +35,11 @@ import {
   Paperclip,
   UploadCloud,
   PlusCircle,
+  Trash2
 } from 'lucide-react';
 import { formatThaiDate } from '@/lib/thai-utils';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
-import LivePresenceMonitor from '@/components/LivePresenceMonitor';
 
 export default function PortalHomePage() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -141,9 +141,16 @@ export default function PortalHomePage() {
 
       const res = await fetch('/api/content/upload', {
         method: 'POST',
+        headers: currentUser?.id ? { 'x-user-id': currentUser.id } : {},
         body: formData
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(res.status === 413 ? 'ขนาดไฟล์ใหญ่เกินขีดจำกัดของเซิร์ฟเวอร์ (สูงสุด 15 MB)' : `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`);
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'อัปโหลดไฟล์ไม่สำเร็จ');
       }
@@ -169,6 +176,7 @@ export default function PortalHomePage() {
       alert('เกิดข้อผิดพลาดในการแนบไฟล์: ' + err.message);
     } finally {
       setUploadingDocFile(false);
+      if (e?.target) e.target.value = '';
     }
   };
 
@@ -221,11 +229,20 @@ export default function PortalHomePage() {
 
       const res = await fetch('/api/content/manuals', {
         method: isNew ? 'POST' : 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(currentUser?.id ? { 'x-user-id': currentUser.id } : {})
+        },
         body: JSON.stringify(payload)
       });
 
-      const data = await res.json();
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(res.status === 413 ? 'ขนาดไฟล์แนบใหญ่เกินขีดจำกัดของเซิร์ฟเวอร์' : `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`);
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'บันทึกการแก้ไขไม่สำเร็จ');
       }
@@ -1020,9 +1037,6 @@ export default function PortalHomePage() {
           ))}
         </div>
       </div>
-
-      {/* ระบบนับจำนวนผู้กำลังใช้งาน แสดงหน่วยสังกัด ธงชาติ/ประเทศผู้เข้าชม และเฝ้าระวัง Bot (ด้านล่างสุดของหน้า Portal) */}
-      <LivePresenceMonitor variant="portal" />
 
       {/* ========================================================================= */}
       {/* MODAL: พรีวิวเอกสารคู่มือและแบบฟอร์มทางการ (Document Preview Modal) */}

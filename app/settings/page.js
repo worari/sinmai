@@ -25,13 +25,19 @@ import {
   Database,
   Eye,
   EyeOff,
-  Smartphone
+  Smartphone,
+  X
 } from 'lucide-react';
 import { getSocketClient } from '@/lib/socket-client';
+import PaginationBar from '@/components/PaginationBar';
+
+const LOGS_PER_PAGE = 5;
 
 export default function SettingsPage() {
   const [config, setConfig] = useState({ botToken: '', chatId: '', enabled: true, hasBotToken: false });
   const [history, setHistory] = useState([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [selectedLogDetail, setSelectedLogDetail] = useState(null);
   const [botInfo, setBotInfo] = useState(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [socketClients, setSocketClients] = useState(0);
@@ -1208,91 +1214,298 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Notification Logs Table */}
-      <div className="glass-panel" style={{ padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
-          <h2 style={{ fontSize: '17px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Bell size={18} color="var(--gold-primary)" />
-            <span>ประวัติการส่งการแจ้งเตือน (Real-time Socket.IO &amp; Bot Logs)</span>
-            <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontWeight: 400 }}>({history.length} รายการ)</span>
-          </h2>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button onClick={() => loadSettings(false)} className="btn btn-secondary btn-sm">
-              <RefreshCw size={14} /> รีเฟรช
-            </button>
-            {history.length > 0 && (
-              <button onClick={handleClearHistory} className="btn btn-secondary btn-sm" style={{ color: '#fca5a5' }}>
-                <Trash2 size={14} /> ล้าง Log
-              </button>
+      {/* Notification Logs Table (แสดงผล 5 แถวต่อหน้า + Pagination + ปุ่มดูรายละเอียดเพิ่มเติม) */}
+      {(() => {
+        const safeHistory = Array.isArray(history) ? history : [];
+        const totalHistoryPages = Math.max(1, Math.ceil(safeHistory.length / LOGS_PER_PAGE));
+        const safeHistoryPage = Math.min(Math.max(1, historyPage), totalHistoryPages);
+        const startIdx = (safeHistoryPage - 1) * LOGS_PER_PAGE;
+        const paginatedHistory = safeHistory.slice(startIdx, startIdx + LOGS_PER_PAGE);
+
+        return (
+          <div className="glass-panel" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+              <h2 style={{ fontSize: '17px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <Bell size={18} color="var(--gold-primary)" />
+                <span>ประวัติการส่งการแจ้งเตือน (Real-time Socket.IO &amp; Bot Logs)</span>
+                <span className="badge badge-blue" style={{ fontSize: '12px', fontWeight: 600 }}>
+                  {safeHistory.length.toLocaleString('th-TH')} รายการ
+                </span>
+              </h2>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button type="button" onClick={() => loadSettings(false)} className="btn btn-secondary btn-sm">
+                  <RefreshCw size={14} /> รีเฟรช
+                </button>
+                {safeHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryPage(1);
+                      handleClearHistory();
+                    }}
+                    className="btn btn-secondary btn-sm"
+                    style={{ color: '#fca5a5' }}
+                  >
+                    <Trash2 size={14} /> ล้าง Log
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13.5px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
+                    <th style={{ padding: '10px 12px', width: '52px' }}>ลำดับ</th>
+                    <th style={{ padding: '10px 12px' }}>เวลาส่ง</th>
+                    <th style={{ padding: '10px 12px' }}>หัวข้อ / ประเภท</th>
+                    <th style={{ padding: '10px 12px' }}>รายละเอียดข้อความ</th>
+                    <th style={{ padding: '10px 12px' }}>เลขที่คำร้อง</th>
+                    <th style={{ padding: '10px 12px' }}>สถานะ Telegram &amp; Socket</th>
+                    <th style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>รายละเอียด</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedHistory.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-dim)' }}>
+                        ยังไม่มีประวัติการส่งการแจ้งเตือน
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedHistory.map((log, idx) => {
+                      const rowNum = startIdx + idx + 1;
+                      const rawMsg = String(log.message || '');
+                      const shortMsg = rawMsg.length > 95 ? `${rawMsg.slice(0, 95)}...` : rawMsg;
+
+                      return (
+                        <tr key={log.id || `${log.timestamp}-${rowNum}`} style={{ borderBottom: '1px solid var(--border-glass)' }}>
+                          <td style={{ padding: '10px 12px', color: 'var(--text-dim)', fontWeight: 600 }}>
+                            {rowNum}
+                          </td>
+                          <td style={{ padding: '10px 12px', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+                            {log.timestamp ? new Date(log.timestamp).toLocaleString('th-TH') : '-'}
+                          </td>
+                          <td style={{ padding: '10px 12px', fontWeight: 600, color: '#fff' }}>
+                            <div>{log.title || '-'}</div>
+                            {log.by && <div style={{ fontSize: '11px', color: 'var(--text-dim)', fontWeight: 400 }}>โดย: {log.by}</div>}
+                          </td>
+                          <td style={{ padding: '10px 12px', color: 'var(--text-muted)', whiteSpace: 'pre-line', maxWidth: '360px' }}>
+                            {shortMsg || '-'}
+                          </td>
+                          <td style={{ padding: '10px 12px', color: 'var(--gold-primary)', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                            {log.trackingCode || '-'}
+                          </td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <span
+                              title={log.error || ''}
+                              className={`badge ${log.status === 'SENT'
+                                  ? 'badge-emerald'
+                                  : log.status === 'FAILED' || log.status === 'ERROR'
+                                    ? 'badge-red'
+                                    : log.status === 'SENDING'
+                                      ? 'badge-amber'
+                                      : 'badge-cyan'
+                                }`}
+                            >
+                              {log.status === 'SENT'
+                                ? 'SENT (Telegram + Socket)'
+                                : log.status === 'LOCAL_ONLY'
+                                  ? 'Socket.IO Only'
+                                  : log.status}
+                            </span>
+                            {log.error && (
+                              <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '3px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={log.error}>
+                                {log.error}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLogDetail({ ...log, rowNum })}
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '5px 10px', fontSize: '12px', gap: '5px', display: 'inline-flex', alignItems: 'center' }}
+                              title="กดดูรายละเอียดข้อความและสถานะการส่งแบบเต็ม"
+                            >
+                              <Eye size={13} />
+                              <span>ดูรายละเอียดเพิ่มเติม</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {safeHistory.length > 0 && (
+              <PaginationBar
+                currentPage={safeHistoryPage}
+                totalItems={safeHistory.length}
+                itemsPerPage={LOGS_PER_PAGE}
+                onPageChange={setHistoryPage}
+              />
             )}
           </div>
-        </div>
+        );
+      })()}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13.5px' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-                <th style={{ padding: '10px 12px' }}>เวลาส่ง</th>
-                <th style={{ padding: '10px 12px' }}>หัวข้อ / ประเภท</th>
-                <th style={{ padding: '10px 12px' }}>รายละเอียดข้อความ</th>
-                <th style={{ padding: '10px 12px' }}>เลขที่คำร้อง</th>
-                <th style={{ padding: '10px 12px' }}>สถานะ Telegram &amp; Socket</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.length === 0 ? (
-                <tr>
-                  <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-dim)' }}>
-                    ยังไม่มีประวัติการส่งการแจ้งเตือน
-                  </td>
-                </tr>
-              ) : (
-                history.map((log) => (
-                  <tr key={log.id} style={{ borderBottom: '1px solid var(--border-glass)' }}>
-                    <td style={{ padding: '10px 12px', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
-                      {new Date(log.timestamp).toLocaleString('th-TH')}
-                    </td>
-                    <td style={{ padding: '10px 12px', fontWeight: 600, color: '#fff' }}>
-                      <div>{log.title}</div>
-                      {log.by && <div style={{ fontSize: '11px', color: 'var(--text-dim)', fontWeight: 400 }}>โดย: {log.by}</div>}
-                    </td>
-                    <td style={{ padding: '10px 12px', color: 'var(--text-muted)', whiteSpace: 'pre-line', maxWidth: '420px' }}>
-                      {log.message}
-                    </td>
-                    <td style={{ padding: '10px 12px', color: 'var(--gold-primary)', fontWeight: 500, whiteSpace: 'nowrap' }}>
-                      {log.trackingCode || '-'}
-                    </td>
-                    <td style={{ padding: '10px 12px' }}>
-                      <span
-                        title={log.error || ''}
-                        className={`badge ${log.status === 'SENT'
-                            ? 'badge-emerald'
-                            : log.status === 'FAILED' || log.status === 'ERROR'
-                              ? 'badge-red'
-                              : log.status === 'SENDING'
-                                ? 'badge-amber'
-                                : 'badge-cyan'
-                          }`}
-                      >
-                        {log.status === 'SENT'
-                          ? 'SENT (Telegram + Socket)'
-                          : log.status === 'LOCAL_ONLY'
-                            ? 'Socket.IO Only'
-                            : log.status}
-                      </span>
-                      {log.error && (
-                        <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '3px' }}>
-                          {log.error}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))
+      {/* Modal: ดูรายละเอียดประวัติการส่งการแจ้งเตือน (Bot Log Detail Modal) */}
+      {selectedLogDetail && (
+        <div
+          onClick={() => setSelectedLogDetail(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 8, 12, 0.82)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '20px'
+          }}
+        >
+          <div
+            className="glass-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '620px',
+              background: 'rgba(4, 20, 23, 0.98)',
+              border: '1px solid var(--gold-primary)',
+              borderRadius: '14px',
+              overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.78)'
+            }}
+          >
+            <div style={{
+              padding: '16px 20px',
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              background: 'rgba(212, 175, 55, 0.1)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Bell size={18} color="var(--gold-primary)" />
+                <h3 style={{ fontSize: '16px', margin: 0, color: '#fff' }}>
+                  รายละเอียดการแจ้งเตือน (ลำดับที่ {selectedLogDetail.rowNum})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLogDetail(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                aria-label="ปิดหน้าต่าง"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13.5px' }}>
+              <div>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>หัวข้อ / ประเภท</div>
+                <div style={{ color: '#fff', fontWeight: 700, fontSize: '15px' }}>{selectedLogDetail.title || '-'}</div>
+                {selectedLogDetail.type && (
+                  <div style={{ fontSize: '11.5px', color: 'var(--cyan-accent)', marginTop: '2px' }}>
+                    ประเภทเหตุการณ์: {selectedLogDetail.type}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>เวลาส่ง</div>
+                  <div style={{ color: '#fff' }}>
+                    {selectedLogDetail.timestamp ? new Date(selectedLogDetail.timestamp).toLocaleString('th-TH') : '-'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>ผู้ดำเนินการ</div>
+                  <div style={{ color: 'var(--gold-light)', fontWeight: 500 }}>{selectedLogDetail.by || '-'}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>เลขที่คำร้อง</div>
+                  <div style={{ color: 'var(--gold-primary)', fontWeight: 600 }}>{selectedLogDetail.trackingCode || '-'}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '3px' }}>สถานะการส่ง</div>
+                  <span
+                    className={`badge ${selectedLogDetail.status === 'SENT'
+                        ? 'badge-emerald'
+                        : selectedLogDetail.status === 'FAILED' || selectedLogDetail.status === 'ERROR'
+                          ? 'badge-red'
+                          : selectedLogDetail.status === 'SENDING'
+                            ? 'badge-amber'
+                            : 'badge-cyan'
+                      }`}
+                  >
+                    {selectedLogDetail.status === 'SENT'
+                      ? 'SENT (Telegram + Socket)'
+                      : selectedLogDetail.status === 'LOCAL_ONLY'
+                        ? 'Socket.IO Only'
+                        : selectedLogDetail.status || '-'}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginBottom: '6px' }}>รายละเอียดข้อความฉบับเต็ม</div>
+                <div style={{
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid var(--border-glass)',
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  color: '#e2e8f0',
+                  lineHeight: 1.65,
+                  whiteSpace: 'pre-wrap',
+                  maxHeight: '260px',
+                  overflowY: 'auto'
+                }}>
+                  {selectedLogDetail.message || 'ไม่มีรายละเอียดข้อความ'}
+                </div>
+              </div>
+
+              {selectedLogDetail.error && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid var(--ruby-danger)',
+                  borderRadius: '8px',
+                  padding: '10px 14px',
+                  color: '#fca5a5',
+                  fontSize: '12.5px'
+                }}>
+                  <strong>ข้อผิดพลาดในการส่ง:</strong> {selectedLogDetail.error}
+                </div>
               )}
-            </tbody>
-          </table>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                {selectedLogDetail.link && (
+                  <a
+                    href={selectedLogDetail.link}
+                    className="btn btn-primary btn-sm"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>เปิดหน้าที่เกี่ยวข้อง</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedLogDetail(null)}
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '6px 16px' }}
+                >
+                  ปิดหน้าต่าง
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Cybersecurity & PDPA / Website Visit Analytics Panel */}
       <div className="glass-panel" style={{ padding: '24px', marginTop: '28px', borderTop: '3px solid var(--emerald-success)' }}>

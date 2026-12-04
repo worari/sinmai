@@ -112,7 +112,8 @@ export default function Sidebar({ isOpen, setIsOpen, currentUser: propUser, isMo
       href: '/users', 
       icon: Users, 
       allowedRoles: ['ADMIN', 'KSP_OFFICER'],
-      badge: 'Admin'
+      badge: 'Admin',
+      desc: 'ผู้ใช้ • Audit Logs • Live Monitor'
     },
     { 
       label: 'จัดการโครงสร้างหน่วย', 

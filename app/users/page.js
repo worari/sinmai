@@ -37,18 +37,20 @@ import {
   Laptop,
   Smartphone,
   Globe,
-  Sparkles
+  Sparkles,
+  Activity
 } from 'lucide-react';
 import { MILITARY_RANKS, MILITARY_UNITS, validateCitizenId, formatThaiDate, validatePhoneNumber, validateEmail, validateName, formatPhoneNumber } from '@/lib/thai-utils';
 import { USER_ROLES, USER_STATUS } from '@/lib/constants';
 import { getSocketClient } from '@/lib/socket-client';
 import UnitAutocomplete from '@/components/UnitAutocomplete';
 import PaginationBar from '@/components/PaginationBar';
+import LivePresenceMonitor from '@/components/LivePresenceMonitor';
 
 const USERS_PER_PAGE = 10;
 
 export default function UserManagementPage() {
-  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'pending' | 'logs'
+  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'pending' | 'logs' | 'monitor'
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [summary, setSummary] = useState({ total: 0, approved: 0, pending: 0, suspended: 0, rejected: 0 });
@@ -125,6 +127,13 @@ export default function UserManagementPage() {
       }
     };
     checkAuth();
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (tabParam && ['users', 'pending', 'logs', 'monitor'].includes(tabParam)) {
+        setActiveTab(tabParam);
+      }
+    }
     loadUsers();
     loadUnits();
     loadLogs('', 'ALL', 1);
@@ -678,6 +687,27 @@ export default function UserManagementPage() {
     }
   };
 
+  const canAccessUserManagement = !currentUser || ['ADMIN', 'KSP_OFFICER'].includes(currentUser.role);
+
+  if (!canAccessUserManagement) {
+    return (
+      <div className="container" style={{ paddingTop: '60px', maxWidth: '580px', textAlign: 'center' }}>
+        <div className="glass-panel" style={{ padding: '36px 28px', borderTop: '4px solid var(--ruby-danger)' }}>
+          <Lock size={38} color="var(--ruby-danger)" style={{ margin: '0 auto 14px' }} />
+          <h1 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px' }}>
+            จำกัดสิทธิ์เฉพาะผู้ดูแลระบบ (Admin) และผู้ตรวจสอบ (กสพ.ฯ)
+          </h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '13.5px', lineHeight: 1.6, marginBottom: '20px' }}>
+            เมนูจัดการผู้ใช้งานและระบบตรวจนับผู้กำลังใช้งาน / เฝ้าระวัง Bot (Live Security Monitor) สงวนสิทธิ์เฉพาะบทบาทผู้ดูแลระบบ (ADMIN) และเจ้าหน้าที่ตรวจสอบเอกสาร (KSP_OFFICER) เท่านั้น
+          </p>
+          <Link href="/dashboard" className="btn btn-primary">
+            กลับสู่หน้าหลัก
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="container" style={{ paddingTop: '28px', maxWidth: '1240px' }}>
       
@@ -792,7 +822,7 @@ export default function UserManagementPage() {
       </div>
 
       {/* Main Tabs Navigation */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '20px' }}>
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '20px', flexWrap: 'wrap' }}>
         <button
           type="button"
           onClick={() => setActiveTab('users')}
@@ -869,6 +899,28 @@ export default function UserManagementPage() {
         >
           <History size={16} />
           <span>ประวัติการใช้งาน (Audit Logs) ({logsTotal})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('monitor')}
+          style={{
+            padding: '12px 20px',
+            background: 'none',
+            border: 'none',
+            borderBottom: activeTab === 'monitor' ? '3px solid #10b981' : '3px solid transparent',
+            color: activeTab === 'monitor' ? '#34d399' : 'var(--text-dim)',
+            fontWeight: activeTab === 'monitor' ? 700 : 500,
+            fontSize: '14px',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <Activity size={16} />
+          <span>เฝ้าระวังผู้ใช้งาน & Bot (Live Security Monitor)</span>
+          <span className="live-dot" style={{ width: '7px', height: '7px' }}></span>
         </button>
       </div>
 
@@ -1391,6 +1443,13 @@ export default function UserManagementPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Tab 4: ระบบตรวจนับผู้กำลังใช้งาน, ประเทศผู้เข้าชม & เฝ้าระวัง Bot (เฉพาะ ADMIN และ ผู้ตรวจสอบ KSP_OFFICER) */}
+      {activeTab === 'monitor' && (
+        <div style={{ marginTop: '-16px' }}>
+          <LivePresenceMonitor variant="portal" />
         </div>
       )}
 
