@@ -23,7 +23,8 @@ export async function POST(request) {
     if (!body.title) {
       return NextResponse.json({ success: false, message: 'กรุณาระบุชื่อคู่มือ/เอกสาร' }, { status: 400 });
     }
-    const sanitized = { ...body, ...(body.fileUrl ? { fileUrl: sanitizeSafeUrl(body.fileUrl) } : {}) };
+    const { userId: _ignoreUserId, ...cleanBody } = body || {};
+    const sanitized = { ...cleanBody, ...(cleanBody.fileUrl ? { fileUrl: sanitizeSafeUrl(cleanBody.fileUrl) } : {}) };
     const newManual = db.createManual(sanitized);
     await db.flush();
     return NextResponse.json({ success: true, message: 'เพิ่มคู่มือสำเร็จ', manual: newManual });
@@ -38,7 +39,7 @@ export async function PUT(request) {
     if (auth.response) return auth.response;
 
     const body = await request.json();
-    const { id, ...updateData } = body;
+    const { id, userId: _ignoreUserId, ...updateData } = body || {};
     if (!id) {
       return NextResponse.json({ success: false, message: 'กรุณาระบุรหัสคู่มือที่ต้องการแก้ไข' }, { status: 400 });
     }
