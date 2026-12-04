@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { getPolicyYear } from '@/lib/thai-utils';
+import OfficialLossReports from '@/components/OfficialLossReports';
 
 const YEAR_COLORS = [
   { gradient: 'linear-gradient(180deg, #fef08a 0%, #d4af37 100%)', solid: '#d4af37', text: 'var(--gold-primary)' },
@@ -521,6 +522,9 @@ export default function ReportsPage() {
 
         </div>
       </div>
+
+      {/* รายงานสรุปยอดการสูญเสียอย่างเป็นทางการ 2 รูปแบบ (ทบ.) */}
+      <OfficialLossReports currentUser={currentUser} selectedPolicyYear={selectedPolicyYear} />
 
       {/* Top 4 KPI Summary Cards for Selected Policy Year */}
       <div className="grid-cols-4" style={{ marginBottom: '28px', gap: '16px' }}>
