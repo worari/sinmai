@@ -59,6 +59,7 @@ import {
 import { INITIAL_MILITARY_UNITS } from '@/lib/military-units';
 import LocationPicker from '@/components/LocationPicker';
 import { triggerStatusPopup } from '@/components/StatusModal';
+import { CLAIM_STATUS } from '@/lib/constants';
 
 export default function SubmitClaimPage() {
   const router = useRouter();
@@ -69,13 +70,16 @@ export default function SubmitClaimPage() {
   const [duplicateAlert, setDuplicateAlert] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
 
-  // Draft Claim State
+  // Draft / Existing Claim Edit State
   const [isEditingDraft, setIsEditingDraft] = useState(false);
   const [editingDraftId, setEditingDraftId] = useState(null);
+  const [editingClaimStatus, setEditingClaimStatus] = useState(null);
   const [draftTrackingCode, setDraftTrackingCode] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [draftPopup, setDraftPopup] = useState(null); // { status: 'success' | 'error', title, message, trackingCode, casualtyName, uploadedDocsCount, isUpdate }
+
+  const isEditingExistingClaim = Boolean(isEditingDraft && editingClaimStatus && editingClaimStatus !== 'DRAFT');
 
   // Form State
   const [formData, setFormData] = useState({
@@ -361,7 +365,7 @@ export default function SubmitClaimPage() {
     }
 
     const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const targetDraftId = urlParams ? (urlParams.get('draftId') || urlParams.get('id')) : null;
+    const targetDraftId = urlParams ? (urlParams.get('editId') || urlParams.get('draftId') || urlParams.get('id')) : null;
 
     // หากเปิดมาจากปุ่มแก้ไขร่าง ให้ตั้งสถานะ Draft ทันทีป้องกันฟอร์มว่างหรือถูกส่งเป็นคำร้องใหม่
     if (targetDraftId) {
@@ -470,6 +474,7 @@ export default function SubmitClaimPage() {
       const c = data.claim;
       setIsEditingDraft(true);
       setEditingDraftId(c.id);
+      setEditingClaimStatus(c.status || 'DRAFT');
       setDraftTrackingCode(c.trackingCode);
 
       const savedUnitId = c.unitId || c.unitLevel3Id || c.unitLevel2Id || c.unitLevel1Id || user?.unitId || '';
@@ -1171,13 +1176,100 @@ export default function SubmitClaimPage() {
       setErrorMsg(msg);
       triggerStatusPopup({
         type: 'warning',
-        title: 'ยังไม่สามารถยื่นเสนอเรื่องได้',
+        title: isEditingExistingClaim ? 'ยังไม่สามารถบันทึกการแก้ไขได้' : 'ยังไม่สามารถยื่นเสนอเรื่องได้',
         message: msg
       });
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     };
+
+    // โหมดแก้ไขคำร้องที่ยื่นเข้าสู่ระบบแล้ว (กดจากปุ่มดินสอหน้า /claims)
+    if (isEditingExistingClaim && editingDraftId) {
+      if (!formData.casualtyFirstName || !formData.casualtyLastName) {
+        failValidation('กรุณากรอกชื่อและนามสกุลของผู้สูญเสีย');
+        return;
+      }
+      if (!validateName(formData.casualtyFirstName) || !validateName(formData.casualtyLastName)) {
+        failValidation('ชื่อและนามสกุลของผู้สูญเสียต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ');
+        return;
+      }
+      if (formData.casualtyCitizenId && !validateCitizenId(formData.casualtyCitizenId)) {
+        failValidation('เลขประจำตัวประชาชนผู้สูญเสีย 13 หลักไม่ถูกต้องตามหลักตรวจสอบทางการ (Mod 11 Checksum)');
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        const specificCause = (
+          formData.lossSpecificCause ||
+          (formData.lossType === 'DECEASED' ? formData.deathCertificateCause : formData.disabledOrganDetail) ||
+          formData.deathCertificateCause ||
+          formData.disabledOrganDetail ||
+          ''
+        ).trim();
+
+        const resolvedUnitId = formData.unitId || currentUser?.unitId || '';
+        const resolvedUnitName = formData.unitName || currentUser?.unitName || currentUserUnitName || '';
+
+        const claimPayload = {
+          ...formData,
+          unitId: resolvedUnitId,
+          unitName: resolvedUnitName,
+          incidentType: formData.incidentType,
+          isDriver: formData.incidentType === 'ACCIDENT' ? formData.isDriver : null,
+          alcoholTestResult: formData.incidentType === 'ACCIDENT' ? formData.alcoholTestResult : null,
+          lossSpecificCause: specificCause,
+          deathCertificateCause: formData.lossType === 'DECEASED' ? specificCause : (formData.deathCertificateCause || ''),
+          disabledOrganDetail: formData.lossType === 'DISABLED' ? specificCause : '',
+          documents: attachedDocs
+        };
+
+        const res = await fetch(`/api/claims/${editingDraftId}`, {
+          method: 'PUT',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(currentUser?.id ? { 'x-user-id': currentUser.id } : {})
+          },
+          body: JSON.stringify({
+            userId: currentUser?.id || undefined,
+            claimData: claimPayload,
+            submitNow: false
+          })
+        });
+        const resData = await parseJsonSafe(res);
+        if (!res.ok || !resData.success) {
+          throw new Error(resData.message || 'เกิดข้อผิดพลาดในการบันทึกการแก้ไขข้อมูลคำร้อง');
+        }
+
+        setAttachedDocs((prev) =>
+          prev.map((d) => (d.uploaded && d.fileData ? { ...d, fileData: null, hasFileData: true } : d))
+        );
+        setSuccessMsg(`บันทึกการแก้ไขข้อมูลคำร้องเลขที่ ${resData.claim.trackingCode} เรียบร้อยแล้ว`);
+
+        triggerStatusPopup({
+          type: 'success',
+          title: 'บันทึกการแก้ไขข้อมูลคำร้องสำเร็จ',
+          message: `ปรับปรุงข้อมูลคำร้องเลขที่ ${resData.claim.trackingCode} เรียบร้อยแล้ว (คงสถานะคำร้องเดิมไว้)`,
+          trackingCode: resData.claim.trackingCode,
+          casualtyName: `${resData.claim.casualtyRank || ''} ${resData.claim.casualtyFirstName || ''} ${resData.claim.casualtyLastName || ''}`.trim(),
+          action: 'แก้ไขข้อมูลคำร้อง (Full Form Update)',
+          by: `${currentUserDisplayName} (${currentUserUnitName})`,
+          ref: resData.claim.trackingCode
+        });
+
+        router.refresh();
+        setTimeout(() => {
+          router.push('/claims');
+        }, 1400);
+      } catch (err) {
+        failValidation(err.message || 'เกิดข้อผิดพลาดในการบันทึกการแก้ไข');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     // Validation
     if (!formData.unitId) {
@@ -1464,18 +1556,31 @@ export default function SubmitClaimPage() {
             <ArrowLeft size={14} />
             <span>ย้อนกลับ</span>
           </button>
-          <h1 style={{ fontSize: '24px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span>{isEditingDraft ? 'แก้ไขแบบร่างคำร้องเสนอขอรับสิทธิ' : 'แบบรายงานเสนอขอรับสิทธิเงินค่าสินไหมทดแทน'}</span>
+          <h1 style={{ fontSize: '24px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span>
+              {isEditingExistingClaim
+                ? 'แก้ไขข้อมูลแบบรายงานเสนอขอรับสิทธิเงินค่าสินไหมทดแทน'
+                : isEditingDraft
+                  ? 'แก้ไขแบบร่างคำร้องเสนอขอรับสิทธิ'
+                  : 'แบบรายงานเสนอขอรับสิทธิเงินค่าสินไหมทดแทน'}
+            </span>
             {isEditingDraft && (
-              <span className="badge badge-amber" style={{ fontSize: '12px' }}>
+              <span className={`badge ${isEditingExistingClaim ? 'badge-blue' : 'badge-amber'}`} style={{ fontSize: '12px' }}>
                 {draftTrackingCode || 'แบบร่าง'}
+              </span>
+            )}
+            {isEditingExistingClaim && editingClaimStatus && (
+              <span className="badge badge-emerald" style={{ fontSize: '12px' }}>
+                {CLAIM_STATUS[editingClaimStatus]?.label || editingClaimStatus}
               </span>
             )}
           </h1>
           <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>
-            {isEditingDraft 
-              ? 'ท่านสามารถปรับปรุงข้อมูล แนบเอกสารเพิ่มเติมที่ได้รับมา และกดบันทึกแบบร่างต่อ หรือกดยื่นเสนอเรื่องสมบูรณ์เข้าสู่ระบบ' 
-              : 'สำหรับเจ้าหน้าที่หน่วยต้นสังกัดบันทึกรายงานผู้สูญเสีย (เสียชีวิต หรือ พิการทุพพลภาพ)'}
+            {isEditingExistingClaim
+              ? 'โหมดปรับแก้ไขข้อมูลคำร้องตามแบบรายงานเต็มรูปแบบ (ข้อมูลกำลังพล • สถานที่เกิดเหตุ • ทายาทและบัญชีธนาคาร • เอกสารแนบ 12 รายการ)'
+              : isEditingDraft 
+                ? 'ท่านสามารถปรับปรุงข้อมูล แนบเอกสารเพิ่มเติมที่ได้รับมา และกดบันทึกแบบร่างต่อ หรือกดยื่นเสนอเรื่องสมบูรณ์เข้าสู่ระบบ' 
+                : 'สำหรับเจ้าหน้าที่หน่วยต้นสังกัดบันทึกรายงานผู้สูญเสีย (เสียชีวิต หรือ พิการทุพพลภาพ)'}
           </p>
         </div>
 
@@ -1510,19 +1615,19 @@ export default function SubmitClaimPage() {
         </div>
       </div>
 
-      {/* Loading Draft Indicator */}
+      {/* Loading Draft / Claim Indicator */}
       {loadingDraft && (
         <div className="glass-panel" style={{ padding: '20px', textAlign: 'center', marginBottom: '20px', color: 'var(--gold-primary)' }}>
           <Clock size={24} className="spin" style={{ margin: '0 auto 8px' }} />
-          <div>กำลังโหลดข้อมูลแบบร่างคำร้อง...</div>
+          <div>กำลังโหลดข้อมูลคำร้องเข้าสู่แบบฟอร์ม...</div>
         </div>
       )}
 
-      {/* Draft Mode Notice Banner */}
+      {/* Draft / Edit Mode Notice Banner */}
       {isEditingDraft && !loadingDraft && (
         <div style={{
-          background: 'rgba(245, 158, 11, 0.12)',
-          border: '1px solid rgba(245, 158, 11, 0.45)',
+          background: isEditingExistingClaim ? 'rgba(6, 182, 212, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+          border: isEditingExistingClaim ? '1px solid rgba(6, 182, 212, 0.45)' : '1px solid rgba(245, 158, 11, 0.45)',
           borderRadius: '12px',
           padding: '16px 20px',
           marginBottom: '22px',
@@ -1537,8 +1642,8 @@ export default function SubmitClaimPage() {
               width: '42px',
               height: '42px',
               borderRadius: '10px',
-              background: 'rgba(245, 158, 11, 0.25)',
-              color: '#fbbf24',
+              background: isEditingExistingClaim ? 'rgba(6, 182, 212, 0.25)' : 'rgba(245, 158, 11, 0.25)',
+              color: isEditingExistingClaim ? '#38bdf8' : '#fbbf24',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1547,17 +1652,19 @@ export default function SubmitClaimPage() {
               <FileEdit size={22} />
             </div>
             <div>
-              <div style={{ fontSize: '15px', fontWeight: 600, color: '#fbbf24' }}>
-                โหมดปรับปรุงแบบร่าง: {draftTrackingCode}
+              <div style={{ fontSize: '15px', fontWeight: 600, color: isEditingExistingClaim ? '#38bdf8' : '#fbbf24' }}>
+                {isEditingExistingClaim ? `โหมดแก้ไขข้อมูลคำร้อง: ${draftTrackingCode}` : `โหมดปรับปรุงแบบร่าง: ${draftTrackingCode}`}
               </div>
               <div style={{ fontSize: '13px', color: 'var(--text-dim)', marginTop: '2px' }}>
-                คำร้องนี้ถูกบันทึกร่างไว้เพื่อรอรวบรวมเอกสารอื่นเพิ่มเติม ท่านสามารถแก้ไขข้อมูล กรอกรายละเอียด และแนบไฟล์เอกสารต่อได้ เมื่อพร้อมส่งเรื่องให้กดปุ่ม <strong>"ยื่นเสนอเรื่องขอรับสิทธิเงินสินไหม"</strong> ด้านล่าง
+                {isEditingExistingClaim
+                  ? <>ระบบดึงข้อมูลคำร้องเดิมทั้งหมดเข้าสู่แบบฟอร์มรายงานแล้ว เมื่อปรับปรุงข้อมูลเสร็จสิ้นให้กดปุ่ม <strong>&quot;บันทึกการแก้ไขข้อมูลคำร้อง&quot;</strong> ด้านล่าง (ระบบจะคงสถานะคำร้องเดิมไว้)</>
+                  : <>คำร้องนี้ถูกบันทึกร่างไว้เพื่อรอรวบรวมเอกสารอื่นเพิ่มเติม ท่านสามารถแก้ไขข้อมูล กรอกรายละเอียด และแนบไฟล์เอกสารต่อได้ เมื่อพร้อมส่งเรื่องให้กดปุ่ม <strong>&quot;ยื่นเสนอเรื่องขอรับสิทธิเงินสินไหม&quot;</strong> ด้านล่าง</>}
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <span className="badge badge-amber" style={{ padding: '6px 12px', fontSize: '12px' }}>
-              📝 ร่างคำร้อง (รอเอกสาร)
+            <span className={`badge ${isEditingExistingClaim ? 'badge-blue' : 'badge-amber'}`} style={{ padding: '6px 12px', fontSize: '12px' }}>
+              {isEditingExistingClaim ? `✏️ ${CLAIM_STATUS[editingClaimStatus]?.label || editingClaimStatus}` : '📝 ร่างคำร้อง (รอเอกสาร)'}
             </span>
           </div>
         </div>
@@ -3128,39 +3235,45 @@ export default function SubmitClaimPage() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-            {/* ปุ่มบันทึกร่าง: กรณีรอเอกสารอื่น กรอกข้อมูลค้างไว้แล้วกลับมาต่อภายหลังได้ */}
-            <button 
-              type="button"
-              onClick={handleSaveDraft}
-              className="btn btn-secondary"
-              style={{ 
-                background: 'rgba(245, 158, 11, 0.15)', 
-                color: '#fbbf24', 
-                border: '1px solid rgba(245, 158, 11, 0.45)',
-                padding: '12px 24px', 
-                fontSize: '14px',
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
-              disabled={submitting || savingDraft}
-              title="บันทึกข้อมูลและไฟล์ที่แนบไว้ชั่วคราว เพื่อรอรวบรวมเอกสารอื่นเพิ่มเติม"
-            >
-              <Save size={18} />
-              <span>{savingDraft ? 'กำลังบันทึกแบบร่าง...' : isEditingDraft ? '💾 บันทึกแบบร่างต่อ (ยังไม่ส่งเรื่อง)' : '💾 บันทึกร่าง (รอเอกสารอื่น)'}</span>
-            </button>
+            {/* ปุ่มบันทึกร่าง: แสดงเฉพาะกรณีสร้างใหม่หรือแก้ไขแบบร่าง */}
+            {!isEditingExistingClaim && (
+              <button 
+                type="button"
+                onClick={handleSaveDraft}
+                className="btn btn-secondary"
+                style={{ 
+                  background: 'rgba(245, 158, 11, 0.15)', 
+                  color: '#fbbf24', 
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  padding: '12px 24px', 
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+                disabled={submitting || savingDraft}
+                title="บันทึกข้อมูลและไฟล์ที่แนบไว้ชั่วคราว เพื่อรอรวบรวมเอกสารอื่นเพิ่มเติม"
+              >
+                <Save size={18} />
+                <span>{savingDraft ? 'กำลังบันทึกแบบร่าง...' : isEditingDraft ? '💾 บันทึกแบบร่างต่อ (ยังไม่ส่งเรื่อง)' : '💾 บันทึกร่าง (รอเอกสารอื่น)'}</span>
+              </button>
+            )}
 
-            {/* ปุ่มส่งเรื่องเสนอขอรับสิทธิสินไหม */}
+            {/* ปุ่มส่งเรื่อง / บันทึกการแก้ไข */}
             <button 
               type="submit" 
               className="btn btn-primary"
               style={{ padding: '12px 28px', fontSize: '15px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
               disabled={submitting || savingDraft}
-              title="ตรวจสอบเอกสารครบถ้วนแล้วและส่งเรื่องเสนอขอรับสิทธิสินไหมเข้าสู่ระบบ"
+              title={isEditingExistingClaim ? 'บันทึกการแก้ไขข้อมูลคำร้องทั้งหมด' : 'ตรวจสอบเอกสารครบถ้วนแล้วและส่งเรื่องเสนอขอรับสิทธิสินไหมเข้าสู่ระบบ'}
             >
-              <FileCheck size={18} />
-              <span>{submitting ? 'กำลังส่งเรื่องเสนอ...' : isEditingDraft ? '🚀 ส่งเรื่องเสนอขอรับสิทธิสินไหม' : '🚀 ยื่นเสนอเรื่องขอรับสิทธิเงินสินไหม'}</span>
+              {isEditingExistingClaim ? <Save size={18} /> : <FileCheck size={18} />}
+              <span>
+                {isEditingExistingClaim
+                  ? (submitting ? 'กำลังบันทึกการแก้ไข...' : '💾 บันทึกการแก้ไขข้อมูลคำร้อง')
+                  : (submitting ? 'กำลังส่งเรื่องเสนอ...' : isEditingDraft ? '🚀 ส่งเรื่องเสนอขอรับสิทธิสินไหม' : '🚀 ยื่นเสนอเรื่องขอรับสิทธิเงินสินไหม')}
+              </span>
             </button>
           </div>
         </div>

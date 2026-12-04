@@ -1506,15 +1506,14 @@ export default function ClaimsListPage() {
                               <span>แก้ไขร่าง</span>
                             </Link>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(claim)}
+                            <Link
+                              href={`/submit?editId=${claim.id}`}
                               className="btn btn-secondary btn-sm"
-                              title="แก้ไขข้อมูลคำร้อง (CRUD Edit)"
-                              style={{ padding: '5px 9px', color: '#fbbf24' }}
+                              title="แก้ไขข้อมูลคำร้องตามแบบฟอร์มรายงานเสนอขอรับสิทธิ"
+                              style={{ padding: '5px 9px', color: '#fbbf24', display: 'inline-flex', alignItems: 'center' }}
                             >
                               <Edit3 size={14} />
-                            </button>
+                            </Link>
                           )}
 
                           {/* 4. Delete Claim */}

@@ -43,7 +43,7 @@ export async function GET(request, { params }) {
 
 export async function PUT(request, { params }) {
   try {
-    const auth = await requireAuth(request, db, { roles: ['UNIT_OFFICER', 'ADMIN'] });
+    const auth = await requireAuth(request, db, { roles: ['UNIT_OFFICER', 'ADMIN', 'KSP_OFFICER'] });
     if (auth.response) return auth.response;
     const user = auth.user;
 
@@ -185,11 +185,14 @@ export async function PUT(request, { params }) {
       }, user, false, { deferPersist: true });
       await db.persistClaimFast(updatedClaim);
 
+      const stillDraft = updatedClaim.status === 'DRAFT';
       return NextResponse.json({
         success: true,
-        message: 'บันทึกการแก้ไขแบบร่างคำร้องเรียบร้อยแล้ว (สามารถกลับมาแก้ไขและแนบเอกสารเพิ่มได้อีก)',
+        message: stillDraft
+          ? 'บันทึกการแก้ไขแบบร่างคำร้องเรียบร้อยแล้ว (สามารถกลับมาแก้ไขและแนบเอกสารเพิ่มได้อีก)'
+          : 'บันทึกการแก้ไขข้อมูลคำร้องเรียบร้อยแล้ว',
         claim: db.toClaimSummary(updatedClaim),
-        isDraft: true
+        isDraft: stillDraft
       });
     }
   } catch (error) {
