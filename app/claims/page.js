@@ -91,6 +91,64 @@ const toLocalYMD = (dateObj) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+// กำหนดสีตามขั้นตอน Workflow (1.เหลือง 2.ฟ้า 3.แดง 4.ชมพู 5.เขียว 6.เขียวเข้ม)
+const getWorkflowStatusStyle = (status) => {
+  switch (status) {
+    case 'DRAFT':
+      return {
+        background: 'rgba(148, 163, 184, 0.16)',
+        color: '#cbd5e1',
+        border: '1px solid rgba(148, 163, 184, 0.4)'
+      };
+    case 'SUBMITTED': // 1. หน่วยเสนอเรื่องมา รอ กสพ.ฯ รับเรื่อง -> สีเหลือง
+      return {
+        background: 'rgba(250, 204, 21, 0.18)',
+        color: '#fde047',
+        border: '1px solid rgba(250, 204, 21, 0.55)'
+      };
+    case 'UNDER_REVIEW': // 2. กสพ.ฯ รับเรื่อง รอตรวจสอบ -> สีฟ้า
+      return {
+        background: 'rgba(56, 189, 248, 0.18)',
+        color: '#7dd3fc',
+        border: '1px solid rgba(56, 189, 248, 0.55)'
+      };
+    case 'REJECTED_BY_KSP': // 3. ตีกลับให้แก้ไขเอกสาร -> สีแดง
+    case 'DOC_REQUESTED':
+      return {
+        background: 'rgba(239, 68, 68, 0.22)',
+        color: '#fca5a5',
+        border: '1px solid rgba(239, 68, 68, 0.6)'
+      };
+    case 'PENDING_APPROVAL': // 4. นำเรียน จก.กพ.ทบ. อนุมัติ -> สีชมพู
+      return {
+        background: 'rgba(244, 114, 182, 0.22)',
+        color: '#f9a8d4',
+        border: '1px solid rgba(244, 114, 182, 0.6)'
+      };
+    case 'APPROVED': // 5. อนุมัติแล้ว / ขั้นตอนบริษัทประกันโอนเงิน -> สีเขียว
+    case 'INSURANCE_PROCESSING':
+    case 'PAID':
+      return {
+        background: 'rgba(34, 197, 94, 0.2)',
+        color: '#86efac',
+        border: '1px solid rgba(34, 197, 94, 0.55)'
+      };
+    case 'SK_NOTIFIED': // 6. ปิดจบงาน -> สีเขียวเข้ม
+      return {
+        background: 'rgba(6, 95, 70, 0.78)',
+        color: '#d1fae5',
+        border: '1px solid #059669',
+        fontWeight: 700
+      };
+    default:
+      return {
+        background: 'rgba(148, 163, 184, 0.16)',
+        color: '#e2e8f0',
+        border: '1px solid rgba(148, 163, 184, 0.4)'
+      };
+  }
+};
+
 export default function ClaimsListPage() {
   const [claims, setClaims] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
@@ -1417,20 +1475,41 @@ export default function ClaimsListPage() {
 
                       {/* Workflow Status */}
                       <td style={{ padding: '14px' }}>
-                        {claim.status === 'DRAFT' ? (
-                          <span className="badge badge-slate" style={{ background: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', border: '1px solid rgba(148, 163, 184, 0.35)' }}>
-                            📝 ร่างคำร้อง (รอเอกสาร)
-                          </span>
-                        ) : (
-                          <span className="badge badge-emerald">
-                            {CLAIM_STATUS[claim.status]?.label || claim.status}
-                          </span>
-                        )}
-                        {claim.status === 'REJECTED_BY_KSP' && (
-                          <div style={{ fontSize: '11px', color: 'var(--ruby-danger)', marginTop: '4px' }}>
-                            * กสพ. แจ้งให้แก้ไขเอกสาร
-                          </div>
-                        )}
+                        {(() => {
+                          const hasRejectedDoc = (claim.documents || []).some((d) => d.status === 'REJECTED');
+                          const effectiveStatus = (claim.status === 'UNDER_REVIEW' && hasRejectedDoc) ? 'REJECTED_BY_KSP' : claim.status;
+                          const badgeStyle = getWorkflowStatusStyle(effectiveStatus);
+                          const label = claim.status === 'DRAFT'
+                            ? '📝 ร่างคำร้อง (รอเอกสาร)'
+                            : (CLAIM_STATUS[claim.status]?.label || claim.status);
+
+                          return (
+                            <>
+                              <span
+                                className="badge"
+                                style={{
+                                  ...badgeStyle,
+                                  whiteSpace: 'normal',
+                                  lineHeight: 1.35,
+                                  textAlign: 'left',
+                                  padding: '5px 10px'
+                                }}
+                              >
+                                {label}
+                              </span>
+                              {(claim.status === 'REJECTED_BY_KSP' || hasRejectedDoc) && (
+                                <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '4px', fontWeight: 600 }}>
+                                  * กสพ. แจ้งให้แก้ไขเอกสาร
+                                </div>
+                              )}
+                              {claim.status === 'DOC_REQUESTED' && (
+                                <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '4px', fontWeight: 600 }}>
+                                  * บ.ประกันภัย ขอเอกสารเพิ่มเติม
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
 
                       {/* SLA */}
