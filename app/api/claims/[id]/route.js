@@ -234,9 +234,19 @@ export async function PATCH(request, { params }) {
       }
     }
 
-    const updatedClaim = db.updateClaimStatus(id, newStatus, user, remark, extraData);
-    await db.flush();
-    return NextResponse.json({ success: true, claim: updatedClaim });
+    const updatedClaim = db.updateClaimStatus(id, newStatus, user, remark, extraData, { deferPersist: true });
+    await db.persistClaimFast(updatedClaim);
+    const summary = db.toClaimSummary(updatedClaim);
+    return NextResponse.json(
+      {
+        success: true,
+        claim: {
+          ...summary,
+          timeline: updatedClaim.timeline || []
+        }
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }

@@ -37,7 +37,9 @@ import {
   FileCheck2,
   Users,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Plus,
+  Trash2
 } from 'lucide-react';
 import { formatThaiDate, calculateSlaStatus, validateAttachmentFile, REQUIRED_DOCUMENTS, THAI_BANKS } from '@/lib/thai-utils';
 import { CLAIM_STATUS } from '@/lib/constants';
@@ -150,7 +152,7 @@ export default function ClaimDetailPage({ params }) {
     }
   };
 
-  // Insurance Payment / Transfer Modal States
+  // Insurance Payment / Transfer Modal States (รองรับการโอนเงินทายาท 1 คน หรือหลายคน พร้อมหารยอดเงินอัตโนมัติ)
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [transferDate, setTransferDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [transferTime, setTransferTime] = useState('10:30');
@@ -162,6 +164,154 @@ export default function ClaimDetailPage({ params }) {
   const [transferSlipPreview, setTransferSlipPreview] = useState('/images/sample_transfer_slip.png');
   const [transferSlipName, setTransferSlipName] = useState('ttb_eslip_official.jpg');
   const [transferNotes, setTransferNotes] = useState('โอนเงินสินไหมทดแทนเข้าบัญชีทายาทตามคำสั่งอนุมัติของ ทบ. เรียบร้อยแล้ว');
+  const [transferItems, setTransferItems] = useState([]);
+  const [transferModalError, setTransferModalError] = useState('');
+
+  const splitAmountEqually = (total, count) => {
+    if (count <= 0) return [];
+    const base = Math.floor((total / count) * 100) / 100;
+    return Array.from({ length: count }, (_, idx) =>
+      idx === count - 1
+        ? Number((total - base * (count - 1)).toFixed(2))
+        : Number(base.toFixed(2))
+    );
+  };
+
+  const resolveBankOption = (rawBank) => {
+    if (!rawBank) return 'ธนาคารทหารไทยธนชาต (ttb)';
+    const exact = THAI_BANKS.find((b) => b === rawBank || b.includes(rawBank) || rawBank.includes(b.split(' ')[0]));
+    return exact || rawBank;
+  };
+
+  const handleOpenTransferModal = () => {
+    const totalComp = Number(claim?.compensationAmount || (claim?.claimType === 'HIGH_RISK' ? 300000 : 60000));
+    setTransferAmount(totalComp);
+    setTransferModalError('');
+    const baseRef = 'TXN-RTA-' + Date.now().toString().slice(-6);
+
+    if (Array.isArray(claim?.heirs) && claim.heirs.length > 0) {
+      const equalShares = splitAmountEqually(totalComp, claim.heirs.length);
+      const mapped = claim.heirs.map((h, idx) => {
+        const pct = Number(h.percentage);
+        const calcAmount = pct > 0 ? Number(((totalComp * pct) / 100).toFixed(2)) : equalShares[idx];
+        return {
+          id: `tr-${idx + 1}-${Date.now()}`,
+          recipientName: h.name || `ทายาทคนที่ ${idx + 1}`,
+          relation: h.relation || '',
+          bank: resolveBankOption(h.bank || claim.heirBank),
+          bankAccount: String(h.bankAccount || (idx === 0 ? claim.heirBankAccount : '') || '').replace(/\D/g, '').slice(0, 15),
+          amount: calcAmount,
+          transferRef: claim.heirs.length > 1 ? `${baseRef}-${idx + 1}` : baseRef,
+          slipUrl: '/images/sample_transfer_slip.png',
+          slipName: 'ttb_eslip_official.jpg',
+          hasCustomSlip: false
+        };
+      });
+      setTransferItems(mapped);
+    } else {
+      setTransferItems([
+        {
+          id: `tr-1-${Date.now()}`,
+          recipientName: claim?.heirName || recipientName || `ทายาทของ ${claim?.casualtyRank || ''} ${claim?.casualtyFirstName || ''} ${claim?.casualtyLastName || ''}`.trim(),
+          relation: '',
+          bank: resolveBankOption(claim?.heirBank || transferBank),
+          bankAccount: String(claim?.heirBankAccount || transferAccount || '').replace(/\D/g, '').slice(0, 15),
+          amount: totalComp,
+          transferRef: baseRef,
+          slipUrl: transferSlipPreview || '/images/sample_transfer_slip.png',
+          slipName: transferSlipName || 'ttb_eslip_official.jpg',
+          hasCustomSlip: false
+        }
+      ]);
+    }
+    setShowTransferModal(true);
+  };
+
+  const handleAddTransferItem = () => {
+    const totalComp = Number(claim?.compensationAmount || transferAmount || 60000);
+    setTransferItems((prev) => {
+      const nextCount = prev.length + 1;
+      const shares = splitAmountEqually(totalComp, nextCount);
+      const baseRef = 'TXN-RTA-' + Date.now().toString().slice(-6);
+      const updatedPrev = prev.map((item, idx) => ({ ...item, amount: shares[idx] }));
+      return [
+        ...updatedPrev,
+        {
+          id: `tr-${nextCount}-${Date.now()}`,
+          recipientName: '',
+          relation: '',
+          bank: 'ธนาคารทหารไทยธนชาต (ttb)',
+          bankAccount: '',
+          amount: shares[nextCount - 1],
+          transferRef: `${baseRef}-${nextCount}`,
+          slipUrl: '/images/sample_transfer_slip.png',
+          slipName: 'ยังไม่ได้แนบไฟล์สลิป',
+          hasCustomSlip: false
+        }
+      ];
+    });
+  };
+
+  const handleRemoveTransferItem = (itemId) => {
+    const totalComp = Number(claim?.compensationAmount || transferAmount || 60000);
+    setTransferItems((prev) => {
+      if (prev.length <= 1) return prev;
+      const filtered = prev.filter((item) => item.id !== itemId);
+      const shares = splitAmountEqually(totalComp, filtered.length);
+      return filtered.map((item, idx) => ({ ...item, amount: shares[idx] }));
+    });
+  };
+
+  const handleSplitTransferEqually = () => {
+    const totalComp = Number(claim?.compensationAmount || transferAmount || 60000);
+    setTransferItems((prev) => {
+      const shares = splitAmountEqually(totalComp, prev.length);
+      return prev.map((item, idx) => ({ ...item, amount: shares[idx] }));
+    });
+  };
+
+  const handleUpdateTransferItem = (itemId, field, value) => {
+    setTransferItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        if (field === 'bankAccount') {
+          return { ...item, bankAccount: String(value || '').replace(/\D/g, '').slice(0, 15) };
+        }
+        if (field === 'amount') {
+          const num = value === '' ? '' : Math.max(0, Number(value));
+          return { ...item, amount: num };
+        }
+        return { ...item, [field]: value };
+      })
+    );
+  };
+
+  const handleItemSlipUpload = (itemId, e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const val = validateAttachmentFile(file);
+    if (!val.valid) {
+      alert(val.error);
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (uploadEvent) => {
+      setTransferItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                slipName: file.name,
+                slipUrl: uploadEvent.target?.result,
+                hasCustomSlip: true
+              }
+            : item
+        )
+      );
+    };
+    reader.readAsDataURL(file);
+  };
   
   // Full Slip Modal State
   const [showSlipFullModal, setShowSlipFullModal] = useState(false);
@@ -527,34 +677,88 @@ export default function ClaimDetailPage({ params }) {
     }
   };
 
-  // บันทึกการโอนเงิน (Insurance Payment Execution)
+  // บันทึกการโอนเงิน (Insurance Payment Execution - รองรับทายาท 1 คน หรือหลายคน)
   const handleConfirmTransfer = async (e) => {
     e.preventDefault();
+    setTransferModalError('');
     if (!transferDate) {
-      setErrorMsg('กรุณาระบุวันที่ทำการโอนเงิน');
+      setTransferModalError('กรุณาระบุวันที่ทำการโอนเงิน');
       return;
     }
+
+    const activeItems = transferItems.length > 0
+      ? transferItems
+      : [{
+          id: 'tr-default',
+          recipientName: recipientName || `${claim.casualtyFirstName} ${claim.casualtyLastName} (ทายาท)`,
+          bank: transferBank,
+          bankAccount: transferAccount,
+          amount: Number(transferAmount),
+          transferRef: transferRef || ('TXN-' + Date.now()),
+          slipUrl: transferSlipPreview || '/images/sample_transfer_slip.png',
+          slipName: transferSlipName
+        }];
+
+    for (let i = 0; i < activeItems.length; i++) {
+      const item = activeItems[i];
+      if (!String(item.recipientName || '').trim()) {
+        setTransferModalError(`กรุณาระบุชื่อบัญชีผู้รับเงิน (ทายาทคนที่ ${i + 1})`);
+        return;
+      }
+      if (!item.bank) {
+        setTransferModalError(`กรุณาเลือกธนาคารปลายทาง (ทายาทคนที่ ${i + 1})`);
+        return;
+      }
+      if (!String(item.bankAccount || '').trim()) {
+        setTransferModalError(`กรุณากรอกเลขที่บัญชีธนาคารปลายทาง (ทายาทคนที่ ${i + 1})`);
+        return;
+      }
+      if (!Number(item.amount) || Number(item.amount) <= 0) {
+        setTransferModalError(`กรุณาระบุยอดเงินที่โอนให้ถูกต้อง (ทายาทคนที่ ${i + 1})`);
+        return;
+      }
+    }
+
+    const totalTransferred = Number(
+      activeItems.reduce((sum, it) => sum + Number(it.amount || 0), 0).toFixed(2)
+    );
+    const primary = activeItems[0];
+    const allRecipientNames = activeItems.map((it) => it.recipientName).join(', ');
+    const allRefs = activeItems.map((it) => it.transferRef).filter(Boolean).join(', ');
 
     const paymentDetails = {
       transferDate,
       transferTime,
-      transferAmount: Number(transferAmount),
-      transferBank,
-      transferAccount,
-      recipientName: recipientName || `${claim.casualtyFirstName} ${claim.casualtyLastName} (ทายาท)`,
-      transferRef: transferRef || ('TXN-' + Date.now()),
-      slipUrl: transferSlipPreview || '/images/sample_transfer_slip.png',
-      slipName: transferSlipName,
+      transferAmount: totalTransferred,
+      transferBank: activeItems.length > 1 ? `${primary.bank} (+${activeItems.length - 1} รายการ)` : primary.bank,
+      transferAccount: activeItems.length > 1 ? `${primary.bankAccount} (รวม ${activeItems.length} บัญชี)` : primary.bankAccount,
+      recipientName: allRecipientNames,
+      transferRef: allRefs || ('TXN-' + Date.now()),
+      slipUrl: primary.slipUrl || '/images/sample_transfer_slip.png',
+      slipName: activeItems.length > 1 ? `หลักฐานสลิปโอนเงิน (${activeItems.length} รายการ)` : (primary.slipName || 'e-slip.jpg'),
+      transfers: activeItems.map((it, idx) => ({
+        order: idx + 1,
+        recipientName: String(it.recipientName).trim(),
+        relation: it.relation || '',
+        bank: it.bank,
+        bankAccount: String(it.bankAccount).trim(),
+        amount: Number(it.amount),
+        transferRef: it.transferRef || `TXN-${Date.now()}-${idx + 1}`,
+        slipUrl: it.slipUrl || '/images/sample_transfer_slip.png',
+        slipName: it.slipName || `slip_heir_${idx + 1}.jpg`
+      })),
       transferredBy: `${currentUser?.name} (${currentUser?.badge || 'บ.ประกันภัย'})`,
       transferredAt: new Date().toISOString(),
       notes: transferNotes
     };
 
-    const remark = `บ.ประกันภัย โอนเงินสินไหม ${Number(transferAmount).toLocaleString('th-TH')} บาท เข้าบัญชี ${paymentDetails.recipientName} ธนาคาร ${transferBank} เลขที่ ${transferAccount} วันที่ ${formatThaiDate(transferDate)} เรียบร้อยแล้ว (เลขอ้างอิง: ${paymentDetails.transferRef})`;
+    const remark = activeItems.length > 1
+      ? `บ.ประกันภัย โอนเงินสินไหมรวม ${totalTransferred.toLocaleString('th-TH')} บาท ให้ทายาทจำนวน ${activeItems.length} คน (${activeItems.map((it, idx) => `${idx + 1}. ${it.recipientName} ${Number(it.amount).toLocaleString('th-TH')} บ.`).join(' | ')}) วันที่ ${formatThaiDate(transferDate)} เรียบร้อยแล้ว`
+      : `บ.ประกันภัย โอนเงินสินไหม ${totalTransferred.toLocaleString('th-TH')} บาท เข้าบัญชี ${primary.recipientName} ธนาคาร ${primary.bank} เลขที่ ${primary.bankAccount} วันที่ ${formatThaiDate(transferDate)} เรียบร้อยแล้ว (เลขอ้างอิง: ${primary.transferRef})`;
 
     await handleWorkflowAction('PAID', remark, {
       paidAt: new Date(`${transferDate}T${transferTime || '10:00'}:00`).toISOString(),
-      compensationAmount: Number(transferAmount),
+      compensationAmount: totalTransferred,
       paymentDetails
     });
   };
@@ -1102,6 +1306,59 @@ export default function ClaimDetailPage({ params }) {
                 </div>
               </div>
 
+              {/* รายการโอนเงินแยกรายทายาท (กรณีโอนมากกว่า 1 คน) */}
+              {Array.isArray(claim.paymentDetails?.transfers) && claim.paymentDetails.transfers.length > 1 && (
+                <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid rgba(16, 185, 129, 0.25)' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#6ee7b7', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Users size={14} />
+                    <span>รายละเอียดการโอนเงินแยกรายทายาท ({claim.paymentDetails.transfers.length} คน):</span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {claim.paymentDetails.transfers.map((tr, idx) => (
+                      <div key={idx} style={{
+                        padding: '8px 10px',
+                        borderRadius: '6px',
+                        background: 'rgba(0, 0, 0, 0.22)',
+                        border: '1px solid rgba(16, 185, 129, 0.2)',
+                        fontSize: '12px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '6px'
+                      }}>
+                        <div>
+                          <strong style={{ color: '#fff' }}>{idx + 1}. {tr.recipientName}</strong>
+                          <div style={{ color: 'var(--text-dim)', fontSize: '11px' }}>
+                            {tr.bank} • เลขบัญชี {tr.bankAccount} • Ref: {tr.transferRef}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <strong style={{ color: '#34d399' }}>{Number(tr.amount || 0).toLocaleString('th-TH')} บ.</strong>
+                          {tr.slipUrl && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPreviewDoc({
+                                index: `สลิป-${idx + 1}`,
+                                name: `สลิปโอนเงินทายาทคนที่ ${idx + 1}: ${tr.recipientName}`,
+                                fileName: tr.slipName || `slip_heir_${idx + 1}.jpg`,
+                                fileData: tr.slipUrl.startsWith('data:') ? tr.slipUrl : null,
+                                fileUrl: tr.slipUrl,
+                                status: 'VERIFIED'
+                              })}
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '2px 8px', fontSize: '11px' }}
+                            >
+                              <Eye size={11} /> สลิป
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* สลิปหลักฐานการโอนเงิน (Transfer Slip Preview Card) */}
               <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(16, 185, 129, 0.25)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1165,7 +1422,7 @@ export default function ClaimDetailPage({ params }) {
               {isInsuranceRep && (
                 claim.status === 'APPROVED' || claim.status === 'INSURANCE_PROCESSING' || claim.status === 'DOC_REQUESTED' ? (
                   <button
-                    onClick={() => setShowTransferModal(true)}
+                    onClick={handleOpenTransferModal}
                     className="btn btn-primary"
                     style={{ marginTop: '14px', padding: '10px 20px', width: '100%', fontWeight: 700 }}
                   >
@@ -2043,7 +2300,7 @@ export default function ClaimDetailPage({ params }) {
                   <>
                     {/* ปุ่มเปิดฟอร์มบันทึกการโอนเงิน (พร้อมเลือกวันที่และแนบสลิป) */}
                     <button 
-                      onClick={() => setShowTransferModal(true)}
+                      onClick={handleOpenTransferModal}
                       className="btn btn-success"
                       style={{ padding: '10px 20px', fontWeight: 700 }}
                       disabled={actionLoading}
@@ -2672,7 +2929,7 @@ export default function ClaimDetailPage({ params }) {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          zIndex: 100,
+          zIndex: 200,
           padding: '20px'
         }}>
           <div className="glass-panel" style={{
@@ -3168,7 +3425,7 @@ export default function ClaimDetailPage({ params }) {
         }}>
           <div className="glass-panel" style={{
             width: '100%',
-            maxWidth: '680px',
+            maxWidth: '780px',
             maxHeight: '92vh',
             display: 'flex',
             flexDirection: 'column',
@@ -3211,6 +3468,7 @@ export default function ClaimDetailPage({ params }) {
               </div>
 
               <button 
+                type="button"
                 onClick={() => setShowTransferModal(false)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
               >
@@ -3221,21 +3479,81 @@ export default function ClaimDetailPage({ params }) {
             {/* Body */}
             <form onSubmit={handleConfirmTransfer} style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
               
-              {/* ยอดเงินและประเภทสินไหม */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: 'rgba(212, 175, 55, 0.1)', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                <div>
-                  <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>ประเภทสิทธิสินไหม:</span>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#fff' }}>
-                    {claim.claimType === 'HIGH_RISK' ? 'หน้าที่สำคัญ/เสี่ยงภัย' : 'ยามปกติ'}
+              {/* ยอดเงินและประเภทสินไหม + สรุปยอดรวมทายาท */}
+              {(() => {
+                const targetTotal = Number(claim.compensationAmount || transferAmount || 60000);
+                const currentSum = Number(transferItems.reduce((s, it) => s + Number(it.amount || 0), 0).toFixed(2));
+                const isExactMatch = Math.abs(currentSum - targetTotal) < 0.05;
+                return (
+                  <div style={{ padding: '14px 18px', background: 'rgba(212, 175, 55, 0.1)', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div>
+                        <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>ประเภทสิทธิสินไหม:</span>
+                        <div style={{ fontSize: '14px', fontWeight: 600, color: '#fff' }}>
+                          {claim.claimType === 'HIGH_RISK' ? 'หน้าที่สำคัญ/เสี่ยงภัย' : 'ยามปกติ'}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>ยอดเงินสินไหมรวมตามสิทธิ:</span>
+                        <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--emerald-success)' }}>
+                          {targetTotal.toLocaleString('th-TH')} บาท
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{
+                      marginTop: '10px',
+                      paddingTop: '10px',
+                      borderTop: '1px solid rgba(255,255,255,0.08)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                      fontSize: '12.5px'
+                    }}>
+                      <div>
+                        <span style={{ color: 'var(--text-dim)' }}>จำนวนผู้รับผลประโยชน์: </span>
+                        <strong style={{ color: '#fff' }}>{transferItems.length} คน</strong>
+                        <span style={{ margin: '0 8px', color: 'var(--text-dim)' }}>•</span>
+                        <span style={{ color: 'var(--text-dim)' }}>ยอดโอนรวมทุกรายการ: </span>
+                        <strong style={{ color: isExactMatch ? '#34d399' : '#fbbf24' }}>
+                          {currentSum.toLocaleString('th-TH')} / {targetTotal.toLocaleString('th-TH')} บาท
+                        </strong>
+                        {!isExactMatch && (
+                          <span style={{ color: '#fbbf24', marginLeft: '6px', fontSize: '11.5px' }}>
+                            (ต่าง {Math.abs(currentSum - targetTotal).toLocaleString('th-TH')} บ.)
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {transferItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={handleSplitTransferEqually}
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: '11.5px', padding: '4px 10px', borderColor: 'rgba(212, 175, 55, 0.45)', color: 'var(--gold-light)' }}
+                            title="คำนวณหารยอดเงินสินไหมเท่ากันตามจำนวนทายาท"
+                          >
+                            ⚖️ หารเท่ากัน ({transferItems.length} คน)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleAddTransferItem}
+                          className="btn btn-primary btn-sm"
+                          style={{ fontSize: '11.5px', padding: '4px 12px', gap: '4px' }}
+                          title="เพิ่มรายการโอนเงินสำหรับทายาทคนถัดไป (ระบบจะหารยอดเงินให้อัตโนมัติ)"
+                        >
+                          <Plus size={14} />
+                          <span>เพิ่มรายการโอนทายาท</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>ยอดเงินสินไหมที่ต้องโอน:</span>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--emerald-success)' }}>
-                    {Number(transferAmount).toLocaleString('th-TH')} บาท
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* ข้อมูลการอนุมัติของผู้บังคับบัญชาที่ บ.ประกันภัย ได้รับ */}
               {claim.approvalDocument && (
@@ -3263,58 +3581,27 @@ export default function ClaimDetailPage({ params }) {
                     type="button"
                     onClick={handleOpenApprovalDocPreview}
                     className="btn btn-secondary btn-sm"
-                    style={{ fontSize: '11.5px', padding: '4px 10px' }}
+                    style={{ fontSize: '11.5px', padding: '5px 12px', borderColor: 'var(--emerald-success)', color: '#6ee7b7' }}
                   >
                     <Eye size={13} /> ดูตัวเรื่องอนุมัติ
                   </button>
                 </div>
               )}
 
-              {/* กรณีมีทายาทหลายคน: ให้เลือกทายาทเพื่อดึงข้อมูลโอนเงินด่วน */}
-              {Array.isArray(claim.heirs) && claim.heirs.length > 1 && (
+              {transferModalError && (
                 <div style={{
-                  padding: '12px 14px',
+                  padding: '10px 14px',
                   borderRadius: '8px',
-                  background: 'rgba(59, 130, 246, 0.08)',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
-                  marginBottom: '14px'
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  border: '1px solid var(--ruby-danger)',
+                  color: '#fca5a5',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
                 }}>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#93c5fd', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Users size={14} />
-                    <span>คำร้องนี้มีทายาท {claim.heirs.length} คน (คลิกเลือกทายาทเพื่อดึงชื่อ บัญชี และคำนวณยอดเงินตามสัดส่วน):</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {claim.heirs.map((h, i) => {
-                      const hShareAmount = (claim.compensationAmount || 300000) * (Number(h.percentage) || 0) / 100;
-                      const isSelected = recipientName === h.name;
-                      return (
-                        <button
-                          key={h.id || i}
-                          type="button"
-                          onClick={() => {
-                            setRecipientName(h.name);
-                            if (h.bank) {
-                              const bName = h.bank.includes('(') ? h.bank : `ธนาคาร${h.bank}`;
-                              setTransferBank(bName);
-                            }
-                            if (h.bankAccount) setTransferAccount(h.bankAccount);
-                            if (hShareAmount > 0) setTransferAmount(hShareAmount);
-                          }}
-                          className="btn btn-sm"
-                          style={{
-                            fontSize: '11.5px',
-                            padding: '5px 12px',
-                            background: isSelected ? '#2563eb' : 'rgba(255,255,255,0.06)',
-                            color: '#fff',
-                            border: isSelected ? '1.5px solid #60a5fa' : '1px solid rgba(255,255,255,0.15)',
-                            fontWeight: isSelected ? 700 : 500
-                          }}
-                        >
-                          ทายาทคนที่ {i + 1}: {h.name} ({h.relation || 'ทายาท'}) {h.percentage ? `• ${h.percentage}%` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <AlertCircle size={16} />
+                  <span>{transferModalError}</span>
                 </div>
               )}
 
@@ -3350,170 +3637,159 @@ export default function ClaimDetailPage({ params }) {
                 </div>
               </div>
 
-              {/* ธนาคารและเลขบัญชีปลายทาง */}
-              <div className="grid-cols-2" style={{ gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label required">ธนาคารปลายทาง (ตัวเลือกธนาคารไทยทุกธนาคาร)</label>
-                  <select 
-                    className="form-input"
-                    value={transferBank}
-                    onChange={(e) => setTransferBank(e.target.value)}
-                    required
-                  >
-                    <option value="">-- เลือกธนาคารปลายทาง --</option>
-                    {transferBank && !THAI_BANKS.includes(transferBank) && (
-                      <option value={transferBank}>{transferBank}</option>
-                    )}
-                    {THAI_BANKS.map((bName) => (
-                      <option key={bName} value={bName}>{bName}</option>
-                    ))}
-                  </select>
-                </div>
+              {/* รายการโอนเงินแยกรายทายาท (1 หรือหลายคน) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {transferItems.map((item, idx) => {
+                  const targetTotal = Number(claim.compensationAmount || transferAmount || 60000);
+                  const pctShare = targetTotal > 0 ? ((Number(item.amount || 0) / targetTotal) * 100).toFixed(1) : '0';
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label required">เลขที่บัญชีธนาคารปลายทาง (ไม่เกิน 15 หลัก)</label>
-                  <input 
-                    type="text"
-                    inputMode="numeric"
-                    className="form-input"
-                    placeholder="เช่น 1402894125 (ตัวเลขไม่เกิน 15 หลัก)"
-                    maxLength={15}
-                    value={transferAccount}
-                    onChange={(e) => setTransferAccount(e.target.value.replace(/\D/g, '').slice(0, 15))}
-                    style={{ fontFamily: 'monospace' }}
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* ชื่อทายาท / ผู้รับโอน และเลขอ้างอิง */}
-              <div className="grid-cols-2" style={{ gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label required">ชื่อบัญชีผู้รับเงิน (ทายาทผู้มีสิทธิ)</label>
-                  <input 
-                    type="text"
-                    className="form-input"
-                    placeholder="เช่น นางสมศรี มั่นคง (มารดา)"
-                    value={recipientName}
-                    onChange={(e) => setRecipientName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label required">เลขที่อ้างอิงธุรกรรมธนาคาร (Ref ID)</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <input 
-                      type="text"
-                      className="form-input"
-                      value={transferRef}
-                      onChange={(e) => setTransferRef(e.target.value)}
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setTransferRef('TXN-RTA-' + Date.now().toString().slice(-6))}
-                      className="btn btn-secondary btn-sm"
-                      title="สุ่มเลขใหม่"
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        padding: '16px',
+                        borderRadius: '10px',
+                        background: 'rgba(255, 255, 255, 0.03)',
+                        border: '1px solid rgba(20, 184, 166, 0.3)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
                     >
-                      <RefreshCw size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', borderBottom: '1px solid var(--border-glass)', paddingBottom: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span className="badge badge-emerald" style={{ fontSize: '12px', fontWeight: 700 }}>
+                            ผู้รับเงินคนที่ {idx + 1}
+                          </span>
+                          {item.relation && (
+                            <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>({item.relation})</span>
+                          )}
+                          <span style={{ fontSize: '12px', color: 'var(--gold-light)', fontWeight: 600 }}>
+                            {Number(item.amount || 0).toLocaleString('th-TH')} บาท ({pctShare}%)
+                          </span>
+                        </div>
 
-              {/* ส่วนแนบหลักฐานการโอนเงิน (Attach Transfer Slip) พร้อมพรีวิว */}
-              <div style={{
-                padding: '16px',
-                borderRadius: '10px',
-                background: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid var(--border-glass)'
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <label className="form-label required" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <ImageIcon size={16} color="var(--emerald-success)" />
-                    <span>แนบหลักฐานการโอนเงิน (สลิปโอนเงิน / e-Slip)</span>
-                  </label>
-                  <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>รองรับ JPG, PNG, PDF</span>
-                </div>
-
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '12px' }}>
-                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <Upload size={14} />
-                    <span>เลือกไฟล์สลิปจากเครื่อง</span>
-                    <input 
-                      type="file" 
-                      accept="image/*,.pdf" 
-                      onChange={handleSlipFileUpload}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {transferSlipName}
-                  </span>
-                </div>
-
-                {/* กล่องพรีวิวสลิปโอนเงิน (Live Transfer Slip Preview) */}
-                <div style={{
-                  padding: '16px',
-                  borderRadius: '10px',
-                  background: 'linear-gradient(135deg, #091e24 0%, #031417 100%)',
-                  border: '1px solid var(--emerald-success)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '16px',
-                  flexWrap: 'wrap'
-                }}>
-                  {/* ภาพตัวอย่างสลิป e-Slip */}
-                  <div style={{
-                    width: '120px',
-                    height: '150px',
-                    borderRadius: '8px',
-                    background: '#ffffff',
-                    color: '#0f172a',
-                    padding: '8px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    fontSize: '9px',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-                    border: '1px solid #cbd5e1'
-                  }}>
-                    <div style={{ textAlign: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '4px' }}>
-                      <div style={{ fontWeight: 800, color: '#0d9488' }}>{transferBank.split(' ')[0]}</div>
-                      <div style={{ color: '#059669', fontWeight: 700 }}>✓ โอนเงินสำเร็จ</div>
-                    </div>
-                    <div>
-                      <div style={{ color: '#64748b' }}>วันที่: {transferDate}</div>
-                      <div style={{ color: '#64748b' }}>เวลา: {transferTime} น.</div>
-                      <div style={{ fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
-                        {Number(transferAmount).toLocaleString()} ฿
+                        {transferItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTransferItem(item.id)}
+                            className="btn btn-danger btn-sm"
+                            style={{ padding: '3px 9px', fontSize: '11.5px', gap: '4px' }}
+                            title="ลบรายการทายาทนี้ (ระบบจะคำนวณยอดที่เหลือใหม่)"
+                          >
+                            <Trash2 size={12} />
+                            <span>ลบรายการ</span>
+                          </button>
+                        )}
                       </div>
-                      <div style={{ color: '#0369a1', fontSize: '8px', marginTop: '2px' }}>
-                        ถึง: {recipientName || 'ทายาท'}
+
+                      <div className="grid-cols-2" style={{ gap: '12px' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label required">ชื่อบัญชีผู้รับเงิน (ทายาทผู้มีสิทธิ)</label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="เช่น นางสมศรี มั่นคง (คู่สมรส)"
+                            value={item.recipientName}
+                            onChange={(e) => handleUpdateTransferItem(item.id, 'recipientName', e.target.value)}
+                            required
+                          />
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label required">ยอดเงินที่โอนให้ทายาทคนนี้ (บาท)</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            className="form-input"
+                            value={item.amount}
+                            onChange={(e) => handleUpdateTransferItem(item.id, 'amount', e.target.value)}
+                            style={{ fontWeight: 700, color: '#34d399' }}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid-cols-2" style={{ gap: '12px' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label required">ธนาคารปลายทาง</label>
+                          <select
+                            className="form-input"
+                            value={item.bank}
+                            onChange={(e) => handleUpdateTransferItem(item.id, 'bank', e.target.value)}
+                            required
+                          >
+                            <option value="">-- เลือกธนาคารปลายทาง --</option>
+                            {item.bank && !THAI_BANKS.includes(item.bank) && (
+                              <option value={item.bank}>{item.bank}</option>
+                            )}
+                            {THAI_BANKS.map((bName) => (
+                              <option key={bName} value={bName}>{bName}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label required">เลขที่บัญชีธนาคารปลายทาง (ไม่เกิน 15 หลัก)</label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="form-input"
+                            placeholder="ตัวเลขไม่เกิน 15 หลัก"
+                            maxLength={15}
+                            value={item.bankAccount}
+                            onChange={(e) => handleUpdateTransferItem(item.id, 'bankAccount', e.target.value)}
+                            style={{ fontFamily: 'monospace' }}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid-cols-2" style={{ gap: '12px', alignItems: 'end' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label required">เลขที่อ้างอิงธุรกรรมธนาคาร (Ref ID)</label>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <input
+                              type="text"
+                              className="form-input"
+                              value={item.transferRef}
+                              onChange={(e) => handleUpdateTransferItem(item.id, 'transferRef', e.target.value)}
+                              required
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateTransferItem(item.id, 'transferRef', `TXN-RTA-${Date.now().toString().slice(-6)}-${idx + 1}`)}
+                              className="btn btn-secondary btn-sm"
+                              title="สุ่มเลขใหม่"
+                            >
+                              <RefreshCw size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">แนบไฟล์สลิปโอนเงิน (JPG, PNG, PDF)</label>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', borderColor: item.hasCustomSlip ? 'var(--emerald-success)' : undefined }}>
+                              <Upload size={13} />
+                              <span>{item.hasCustomSlip ? 'เปลี่ยนไฟล์สลิป' : 'แนบไฟล์สลิป'}</span>
+                              <input
+                                type="file"
+                                accept="image/*,.pdf"
+                                onChange={(e) => handleItemSlipUpload(item.id, e)}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+                            <span style={{ fontSize: '11.5px', color: item.hasCustomSlip ? '#6ee7b7' : 'var(--text-dim)', maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.slipName}>
+                              {item.hasCustomSlip ? `✓ ${item.slipName}` : item.slipName}
+                            </span>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                    <div style={{ fontSize: '7.5px', color: '#94a3b8', textAlign: 'center', borderTop: '1px dashed #cbd5e1', paddingTop: '2px' }}>
-                      {transferRef}
-                    </div>
-                  </div>
-
-                  {/* สรุปรายละเอียดสลิปที่แนบ */}
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--emerald-success)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <CheckCircle2 size={16} />
-                      <span>พรีวิวหลักฐานการโอนพร้อมแนบในระบบ</span>
-                    </div>
-                    <p style={{ fontSize: '12px', color: '#cbd5e1', marginTop: '4px', lineHeight: 1.5 }}>
-                      เมื่อกดยืนยัน ระบบจะแนบสลิปนี้เข้าสู่คำร้อง พร้อมส่งแจ้งเตือน Real-time บนระบบและ Telegram ให้หน่วยต้นสังกัดและ กพ.ทบ. รับทราบยอด
-                    </p>
-                    <div style={{ fontSize: '11px', color: 'var(--gold-primary)', marginTop: '6px' }}>
-                      ผู้ทำรายการ: <strong>{currentUser?.name}</strong> ({currentUser?.badge || 'บ.ประกันภัย'})
-                    </div>
-                  </div>
-                </div>
-
+                  );
+                })}
               </div>
 
               {/* หมายเหตุเพิ่มเติม */}
@@ -3545,7 +3821,7 @@ export default function ClaimDetailPage({ params }) {
                   disabled={actionLoading}
                 >
                   <CheckCircle2 size={16} />
-                  <span>{actionLoading ? 'กำลังบันทึก...' : 'ยืนยันและบันทึกการโอนเงิน'}</span>
+                  <span>{actionLoading ? 'กำลังบันทึก...' : `ยืนยันและบันทึกการโอนเงิน (${transferItems.length} รายการ)`}</span>
                 </button>
               </div>
 
