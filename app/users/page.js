@@ -113,6 +113,10 @@ export default function UserManagementPage() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showOldPasswordNotice, setShowOldPasswordNotice] = useState(false);
+  const [editModalError, setEditModalError] = useState('');
+  const [editModalSuccess, setEditModalSuccess] = useState('');
+  const [sendPasswordEmail, setSendPasswordEmail] = useState(false);
+  const [sendingResetEmail, setSendingResetEmail] = useState(false);
 
   // Password visibility for Add Modal
   const [showAddPassword, setShowAddPassword] = useState(false);
@@ -216,13 +220,14 @@ export default function UserManagementPage() {
     setEditForm({
       id: u.id,
       citizenId: u.citizenId || '',
+      originalCitizenId: u.citizenId || '',
       rank: u.rank || 'ร.อ.',
       firstName: u.firstName || '',
       lastName: u.lastName || '',
       position: u.position || '',
       unitId: u.unitId || '',
       unitName: u.unitName || '',
-      phone: u.phone || '',
+      phone: String(u.phone || '').replace(/\D/g, '').slice(0, 10),
       email: u.email || '',
       role: u.role || 'UNIT_OFFICER',
       status: u.status || 'APPROVED',
@@ -234,7 +239,47 @@ export default function UserManagementPage() {
     setShowNewPassword(false);
     setShowConfirmPassword(false);
     setShowOldPasswordNotice(false);
+    setEditModalError('');
+    setEditModalSuccess('');
+    setSendPasswordEmail(Boolean(u.email));
     setShowEditModal(true);
+  };
+
+  // ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลของผู้ใช้งานโดยตรงผ่าน Gmail SMTP
+  const handleSendResetEmailLink = async () => {
+    if (!editForm?.id) return;
+    if (!editForm.email || !validateEmail(editForm.email)) {
+      setEditModalError('ผู้ใช้งานรายนี้ยังไม่มีอีเมลที่ถูกต้อง กรุณากรอกอีเมลและบันทึกก่อนส่งลิงก์');
+      return;
+    }
+    setSendingResetEmail(true);
+    setEditModalError('');
+    setEditModalSuccess('');
+    try {
+      const res = await fetch('/api/mail', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(currentUser?.id ? { 'x-user-id': currentUser.id } : {})
+        },
+        body: JSON.stringify({
+          action: 'SEND_USER_RESET_LINK',
+          userId: editForm.id
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'ส่งอีเมลไม่สำเร็จ');
+      }
+      setEditModalSuccess(data.message);
+      showNotification(data.message);
+      loadLogs();
+    } catch (err) {
+      setEditModalError(err.message);
+    } finally {
+      setSendingResetEmail(false);
+    }
   };
 
   const loadUsers = async () => {
@@ -440,29 +485,39 @@ export default function UserManagementPage() {
   const handleEditUser = async (e) => {
     e.preventDefault();
     if (!editForm) return;
+    setEditModalError('');
 
-    if (editForm.citizenId && !validateCitizenId(editForm.citizenId)) {
-      showNotification('เลขประจำตัวประชาชน 13 หลักไม่ถูกต้องตามหลักตรวจสอบ (Mod 11)', true);
+    const failEdit = (msg) => {
+      setEditModalError(msg);
+      showNotification(msg, true);
+    };
+
+    const cleanFirstName = String(editForm.firstName || '').trim();
+    const cleanLastName = String(editForm.lastName || '').trim();
+    if (!cleanFirstName || !cleanLastName) {
+      failEdit('กรุณากรอกชื่อและนามสกุลผู้ใช้งานให้ครบถ้วน');
       return;
     }
 
-    if ((editForm.firstName && !validateName(editForm.firstName)) || (editForm.lastName && !validateName(editForm.lastName))) {
-      showNotification('ชื่อและนามสกุลต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ', true);
+    if (!validateName(cleanFirstName) || !validateName(cleanLastName)) {
+      failEdit('ชื่อและนามสกุลต้องมีอย่างน้อย 2 ตัวอักษร และต้องไม่มีตัวเลขหรือสัญลักษณ์พิเศษ');
       return;
     }
 
-    if (!editForm.unitId) {
-      showNotification('กรุณาเลือกหน่วยสังกัดจากรายการค้นหาโครงสร้างหน่วย', true);
+    if (!editForm.unitId && !editForm.unitName) {
+      failEdit('กรุณาเลือกหน่วยสังกัดจากรายการค้นหาโครงสร้างหน่วย');
       return;
     }
 
-    if (editForm.phone && !validatePhoneNumber(editForm.phone)) {
-      showNotification('เบอร์โทรศัพท์ติดต่อต้องเป็นตัวเลข 10 หลัก ขึ้นต้นด้วย 0 เช่น 0812345678', true);
+    const cleanPhone = String(editForm.phone || '').replace(/\D/g, '');
+    if (cleanPhone && !/^0\d{8,9}$/.test(cleanPhone)) {
+      failEdit('เบอร์โทรศัพท์ติดต่อต้องเป็นตัวเลข 9-10 หลัก ขึ้นต้นด้วย 0 เช่น 0812345678 หรือ 022977000');
       return;
     }
 
-    if (editForm.email && !validateEmail(editForm.email)) {
-      showNotification('รูปแบบอีเมลไม่ถูกต้อง ต้องมีเครื่องหมาย @ และชื่อโดเมนที่ถูกต้อง', true);
+    const cleanEmail = String(editForm.email || '').trim().toLowerCase();
+    if (cleanEmail && !validateEmail(cleanEmail)) {
+      failEdit('รูปแบบอีเมลไม่ถูกต้อง ต้องมีเครื่องหมาย @ และชื่อโดเมนที่ถูกต้อง');
       return;
     }
 
@@ -470,42 +525,69 @@ export default function UserManagementPage() {
     if (passwordMode === 'NEW') {
       const trimmedPwd = (newPassword || '').trim();
       if (!trimmedPwd) {
-        showNotification('กรุณาระบุรหัสผ่านใหม่ หรือเลือก "คงรหัสผ่านเดิมไว้"', true);
+        failEdit('กรุณาระบุรหัสผ่านใหม่ หรือเลือก "คงรหัสผ่านเดิมไว้"');
         return;
       }
       if (trimmedPwd.length < 8 || !/[a-zA-Z]/.test(trimmedPwd) || !/\d/.test(trimmedPwd)) {
-        showNotification('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร และมีทั้งตัวอักษรภาษาอังกฤษและตัวเลขตามนโยบายความปลอดภัย', true);
+        failEdit('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร และมีทั้งตัวอักษรภาษาอังกฤษและตัวเลขตามนโยบายความปลอดภัย');
         return;
       }
-      if (confirmPassword && trimmedPwd !== confirmPassword.trim()) {
-        showNotification('รหัสผ่านใหม่และช่องยืนยันรหัสผ่านไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง', true);
+      if (!confirmPassword.trim() || trimmedPwd !== confirmPassword.trim()) {
+        failEdit('รหัสผ่านใหม่และช่องยืนยันรหัสผ่านไม่ตรงกัน กรุณากรอกยืนยันให้ตรงกัน');
         return;
       }
     }
 
     setSavingAction(true);
     try {
+      const { originalCitizenId, citizenId, ...restEditForm } = editForm;
       const payload = {
         userId: editForm.id,
-        ...editForm,
+        ...restEditForm,
+        firstName: cleanFirstName,
+        lastName: cleanLastName,
+        phone: cleanPhone,
+        email: cleanEmail,
         adminUser: currentUser
       };
 
+      // ส่ง citizenId เฉพาะกรณีมีการเปลี่ยนแปลงค่าจริงเท่านั้น (ป้องกันบัญชีเก่า/Seed ที่ไม่ผ่าน Mod 11 ถูกบล็อกตอนแก้ข้อมูลอื่นหรือรหัสผ่าน)
+      if (citizenId && citizenId !== originalCitizenId) {
+        if (!validateCitizenId(citizenId)) {
+          failEdit('เลขประจำตัวประชาชน 13 หลักไม่ถูกต้องตามหลักตรวจสอบ (Mod 11)');
+          setSavingAction(false);
+          return;
+        }
+        payload.citizenId = citizenId;
+      }
+
       if (passwordMode === 'NEW' && newPassword.trim()) {
         payload.password = newPassword.trim();
+        payload.sendPasswordEmail = Boolean(sendPasswordEmail);
       } else {
         delete payload.password; // คงรหัสผ่านเดิมไว้ ไม่ส่ง field password ไปอัปเดต
       }
 
       const res = await fetch('/api/users', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(currentUser?.id ? { 'x-user-id': currentUser.id } : {})
+        },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(`เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`);
+      }
       if (!res.ok || !data.success) throw new Error(data.message || 'บันทึกการแก้ไขไม่สำเร็จ');
 
       showNotification(data.message);
+      setEditModalError('');
       setShowEditModal(false);
       setEditForm(null);
       setPasswordMode('KEEP');
@@ -514,7 +596,7 @@ export default function UserManagementPage() {
       loadUsers();
       loadLogs();
     } catch (err) {
-      showNotification(err.message, true);
+      failEdit(err.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล');
     } finally {
       setSavingAction(false);
     }
@@ -1692,6 +1774,24 @@ export default function UserManagementPage() {
                 </div>
               </div>
 
+              {editModalError && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  border: '1px solid var(--ruby-danger)',
+                  borderRadius: '8px',
+                  padding: '10px 14px',
+                  marginTop: '12px',
+                  color: '#fca5a5',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>{editModalError}</span>
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
                 <button type="button" onClick={() => setShowAddModal(false)} className="btn btn-secondary">
                   ยกเลิก
@@ -1733,7 +1833,24 @@ export default function UserManagementPage() {
               </button>
             </div>
 
-            <form onSubmit={handleEditUser}>
+            <form onSubmit={handleEditUser} noValidate>
+              {editModalError && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  border: '1px solid var(--ruby-danger)',
+                  borderRadius: '8px',
+                  padding: '10px 14px',
+                  marginBottom: '16px',
+                  color: '#fca5a5',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>{editModalError}</span>
+                </div>
+              )}
               
               <div className="grid-cols-3">
                 <div className="form-group">
@@ -1957,8 +2074,51 @@ export default function UserManagementPage() {
                       <Key size={12} />
                       <span>กำหนดรหัสผ่านใหม่</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSendResetEmailLink}
+                      disabled={sendingResetEmail || !editForm.email}
+                      style={{
+                        padding: '5px 11px',
+                        fontSize: '12px',
+                        borderRadius: '6px',
+                        border: '1px solid rgba(56, 189, 248, 0.4)',
+                        background: 'rgba(56, 189, 248, 0.14)',
+                        color: '#7dd3fc',
+                        fontWeight: 600,
+                        cursor: sendingResetEmail || !editForm.email ? 'not-allowed' : 'pointer',
+                        opacity: sendingResetEmail || !editForm.email ? 0.5 : 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        marginLeft: '4px'
+                      }}
+                      title="ส่งลิงก์ให้ผู้ใช้งานตั้งรหัสผ่านใหม่ด้วยตนเองทางอีเมล (Gmail SMTP)"
+                    >
+                      <Mail size={12} />
+                      <span>{sendingResetEmail ? 'กำลังส่ง...' : 'ส่งลิงก์รีเซ็ตทางอีเมล'}</span>
+                    </button>
                   </div>
                 </div>
+
+                {editModalSuccess && (
+                  <div style={{
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    border: '1px solid var(--emerald-success)',
+                    borderRadius: '8px',
+                    padding: '9px 12px',
+                    marginBottom: '12px',
+                    color: '#6ee7b7',
+                    fontSize: '12.5px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px'
+                  }}>
+                    <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+                    <span>{editModalSuccess}</span>
+                  </div>
+                )}
 
                 {passwordMode === 'KEEP' ? (
                   <div style={{
@@ -2187,9 +2347,55 @@ export default function UserManagementPage() {
                         </span>
                       </div>
                     </div>
+
+                    {/* ตัวเลือกส่งรหัสผ่านใหม่ไปทางอีเมล */}
+                    <label style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      marginTop: '12px',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(56, 189, 248, 0.08)',
+                      border: '1px solid rgba(56, 189, 248, 0.28)',
+                      fontSize: '12.5px',
+                      color: '#bae6fd',
+                      cursor: editForm.email ? 'pointer' : 'not-allowed',
+                      opacity: editForm.email ? 1 : 0.55
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={sendPasswordEmail && Boolean(editForm.email)}
+                        disabled={!editForm.email}
+                        onChange={(e) => setSendPasswordEmail(e.target.checked)}
+                        style={{ width: '16px', height: '16px', accentColor: '#38bdf8' }}
+                      />
+                      <Mail size={14} color="#38bdf8" />
+                      <span>
+                        ส่งอีเมลแจ้งรหัสผ่านใหม่ไปยัง <strong>{editForm.email || '(ยังไม่ได้ระบุอีเมล)'}</strong> ทันทีหลังบันทึก (ผ่าน Gmail SMTP)
+                      </span>
+                    </label>
                   </div>
                 )}
               </div>
+
+              {editModalError && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  border: '1px solid var(--ruby-danger)',
+                  borderRadius: '8px',
+                  padding: '10px 14px',
+                  marginTop: '12px',
+                  color: '#fca5a5',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>{editModalError}</span>
+                </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
                 <button type="button" onClick={() => setShowEditModal(false)} className="btn btn-secondary">

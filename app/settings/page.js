@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { getSocketClient } from '@/lib/socket-client';
 import PaginationBar from '@/components/PaginationBar';
+import GmailSmtpSettingsCard from '@/components/GmailSmtpSettingsCard';
 
 const LOGS_PER_PAGE = 5;
 
@@ -1213,6 +1214,9 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+
+      {/* Gmail SMTP Settings Card (App Password) */}
+      <GmailSmtpSettingsCard />
 
       {/* Notification Logs Table (แสดงผล 5 แถวต่อหน้า + Pagination + ปุ่มดูรายละเอียดเพิ่มเติม) */}
       {(() => {
