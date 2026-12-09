@@ -37,7 +37,7 @@ import {
   PlusCircle,
   Trash2
 } from 'lucide-react';
-import { formatThaiDate } from '@/lib/thai-utils';
+import { formatThaiDate, validateCitizenId, formatCitizenId } from '@/lib/thai-utils';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
 import VideoEmbedPlayer from '@/components/VideoEmbedPlayer';
@@ -411,6 +411,10 @@ export default function PortalHomePage() {
       setTrackError('กรุณากรอกเลขประจำตัวประชาชนให้ครบ 13 หลัก');
       return;
     }
+    if (!validateCitizenId(cleanId)) {
+      setTrackError('เลขประจำตัวประชาชน 13 หลักไม่ถูกต้องตามหลักตรวจสอบ (Mod 11)');
+      return;
+    }
     if (!trackBirthDate) {
       setTrackError('กรุณาระบุวัน/เดือน/ปีเกิด');
       return;
@@ -424,7 +428,13 @@ export default function PortalHomePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ citizenId: cleanId, birthDate: trackBirthDate })
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(`เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`);
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'ไม่พบข้อมูลคำร้องที่ตรงกับเลข ปชช. และวันเกิดนี้');
       }
@@ -659,25 +669,35 @@ export default function PortalHomePage() {
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label required">เลขประจำตัวประชาชนผู้สูญเสีย (13 หลัก)</label>
               <input 
-                type="text" 
+                type="text"
+                inputMode="numeric"
                 className="form-input"
                 placeholder="x-xxxx-xxxxx-xx-x"
                 maxLength={17}
                 value={trackCitizenId}
-                onChange={(e) => setTrackCitizenId(e.target.value)}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 13);
+                  setTrackCitizenId(digits.length > 1 ? formatCitizenId(digits) : digits);
+                }}
                 required
               />
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label required">วัน/เดือน/ปีเกิด (ของผู้สูญเสีย)</label>
+              <label className="form-label required">วัน/เดือน/ปีเกิด (ของผู้สูญเสีย — ปฏิทิน ค.ศ.)</label>
               <input 
                 type="date" 
                 className="form-input"
+                max={new Date().toISOString().split('T')[0]}
                 value={trackBirthDate}
                 onChange={(e) => setTrackBirthDate(e.target.value)}
                 required
               />
+              {trackBirthDate && (
+                <div style={{ fontSize: '11.5px', color: 'var(--cyan-accent)', marginTop: '4px' }}>
+                  ตรงกับวันที่ (พ.ศ.): <strong>{formatThaiDate(trackBirthDate)}</strong>
+                </div>
+              )}
             </div>
 
           </div>
@@ -704,7 +724,7 @@ export default function PortalHomePage() {
           <div style={{ marginTop: '22px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '10px', padding: '20px', border: '1px solid var(--border-subtle)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
               <div>
-                <span className="badge badge-emerald" style={{ fontSize: '13px' }}>
+                <span className={`badge badge-${trackResult.statusBadge || 'blue'}`} style={{ fontSize: '13px' }}>
                   ขั้นตอนที่ {trackResult.currentStep} จาก 5: {trackResult.statusLabel}
                 </span>
                 <h3 style={{ fontSize: '18px', color: '#fff', marginTop: '6px' }}>{trackResult.casualtyName}</h3>
@@ -713,15 +733,33 @@ export default function PortalHomePage() {
 
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--gold-primary)' }}>
-                  {trackResult.compensationAmount?.toLocaleString('th-TH')} บาท
+                  {Number(trackResult.compensationAmount || 0).toLocaleString('th-TH')} บาท
                 </div>
-                <div style={{ fontSize: '12px', color: 'var(--emerald-success)' }}>
-                  {trackResult.paidAt ? '✓ โอนเงินแล้ว' : trackResult.slaLabel}
+                <div style={{
+                  fontSize: '12px',
+                  color: trackResult.paidAt || trackResult.slaStatus === 'COMPLETED'
+                    ? 'var(--emerald-success)'
+                    : trackResult.slaStatus === 'OVERDUE'
+                      ? '#f87171'
+                      : trackResult.slaStatus === 'WARNING'
+                        ? '#fbbf24'
+                        : 'var(--emerald-success)'
+                }}>
+                  {trackResult.paidAt ? `✓ โอนเงินแล้ว (${formatThaiDate(trackResult.paidAt, true)})` : trackResult.slaLabel}
                 </div>
               </div>
             </div>
 
-            <Link href="/track" className="btn btn-secondary btn-sm" style={{ width: '100%' }}>
+            <Link
+              href="/track"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('rta_track_handoff', JSON.stringify(trackResult));
+                } catch {}
+              }}
+              className="btn btn-secondary btn-sm"
+              style={{ width: '100%' }}
+            >
               ดูรายละเอียดไทม์ไลน์และประวัติทั้งหมด <ArrowRight size={14} />
             </Link>
           </div>
