@@ -26,7 +26,7 @@ import {
   Eye,
   Shield
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+// xlsx ถูกโหลดแบบ dynamic import เฉพาะตอนกดปุ่มส่งออก Excel เพื่อลดขนาด JS Bundle หน้าแรก
 import { getPolicyYear } from '@/lib/thai-utils';
 import OfficialLossReports from '@/components/OfficialLossReports';
 
@@ -111,8 +111,9 @@ export default function ReportsPage() {
   const [isCauseModalOpen, setIsCauseModalOpen] = useState(false);
   const [causeSearchQuery, setCauseSearchQuery] = useState('');
 
-  const handleExportCausesExcel = (causesList, totalCasualties) => {
+  const handleExportCausesExcel = async (causesList, totalCasualties) => {
     try {
+      const XLSX = await import('xlsx');
       const headers = ['อันดับ', 'สาเหตุการสูญเสีย', 'จำนวนผู้สูญเสีย (นาย)', 'สัดส่วนร้อยละ (%)'];
       const rows = causesList.map((item, idx) => {
         const percent = totalCasualties > 0 ? ((item[1] / totalCasualties) * 100).toFixed(2) : '0.00';
@@ -321,11 +322,18 @@ export default function ReportsPage() {
       ])
     ];
 
+    const escapeCsvCell = (val) => {
+      const str = val === null || val === undefined ? '' : String(val);
+      const safeStr = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return /[",\n\r]/.test(safeStr) ? `"${safeStr.replace(/"/g, '""')}"` : safeStr;
+    };
+    const joinCsvRow = (row) => (Array.isArray(row) ? row.map(escapeCsvCell).join(',') : escapeCsvCell(row));
+
     const allLines = [
-      headers.join(','),
-      ...monthlyRows.map((r) => r.join(',')),
-      ...personnelSection.map((r) => r.join(',')),
-      ...unitsSection.map((r) => r.join(','))
+      joinCsvRow(headers),
+      ...monthlyRows.map(joinCsvRow),
+      ...personnelSection.map(joinCsvRow),
+      ...unitsSection.map(joinCsvRow)
     ];
 
     const csvContent = '\uFEFF' + allLines.join('\n');
@@ -863,7 +871,7 @@ export default function ReportsPage() {
                             </div>
                             <div style={{ fontSize: '12px', display: 'flex', justifyContent: 'space-between', color: 'var(--gold-light)', marginBottom: '3px' }}>
                               <span>ปีหลัก ({m.calYearBE}):</span>
-                              <strong>{m.total} เรื่อง ({m.totalAmount.toLocaleString()} บ.)</strong>
+                              <strong>{m.total ?? 0} เรื่อง ({Number(m.totalAmount || 0).toLocaleString()} บ.)</strong>
                             </div>
                             <div style={{ fontSize: '11px', color: '#fca5a5', marginBottom: '2px' }}>
                               • เสียชีวิต {m.deceased} นาย | พิการ {m.disabled} นาย
@@ -878,7 +886,7 @@ export default function ReportsPage() {
                                 <div key={yr} style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px dashed rgba(255,255,255,0.08)' }}>
                                   <div style={{ fontSize: '11.5px', display: 'flex', justifyContent: 'space-between', color: colorObj.text }}>
                                     <span>ปี {yr - 1}/{yr} ({comp.calYearBE}):</span>
-                                    <strong>{comp.total} เรื่อง ({comp.totalAmount.toLocaleString()} บ.)</strong>
+                                    <strong>{comp.total ?? 0} เรื่อง ({Number(comp.totalAmount || 0).toLocaleString()} บ.)</strong>
                                   </div>
                                   {comp.total > 0 && (
                                     <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '1px' }}>
@@ -1041,7 +1049,7 @@ export default function ReportsPage() {
                         <ClaimTypeCell count={m.highRisk} amount={m.highRiskAmount} color="var(--gold-primary)" />
                       </td>
                       <td style={{ padding: '10px', textAlign: 'right', fontWeight: 600, color: 'var(--emerald-success)', whiteSpace: 'nowrap' }}>
-                        {m.totalAmount.toLocaleString()} บ.
+                        {Number(m.totalAmount || 0).toLocaleString()} บ.
                       </td>
                       {activeCompareYears.map((yr, idx) => {
                         const c = m.compareByYear?.[yr] || { total: 0, normal: 0, highRisk: 0, normalAmount: 0, highRiskAmount: 0, totalAmount: 0 };
@@ -1094,7 +1102,7 @@ export default function ReportsPage() {
                         return (
                           <td key={yr} style={{ padding: '12px 10px', textAlign: 'center', color: colorObj.text }}>
                             <div>{yrTotals.total} ราย</div>
-                            <div style={{ fontSize: '11px', fontWeight: 400 }}>{yrTotals.totalAmount.toLocaleString()} บ.</div>
+                            <div style={{ fontSize: '11px', fontWeight: 400 }}>{Number(yrTotals.totalAmount || 0).toLocaleString()} บ.</div>
                             <CompareClaimTypeSplit
                               normal={yrTotals.normal}
                               highRisk={yrTotals.highRisk}
@@ -1259,7 +1267,7 @@ export default function ReportsPage() {
                       <td style={{ padding: '12px 14px', textAlign: 'center' }}>{yr.normalClaimCount}</td>
                       <td style={{ padding: '12px 14px', textAlign: 'center', color: 'var(--gold-primary)', fontWeight: 600 }}>{yr.highRiskClaimCount}</td>
                       <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--emerald-success)' }}>
-                        {yr.totalCompensationAmount.toLocaleString()} บาท
+                        {Number(yr.totalCompensationAmount || 0).toLocaleString()} บาท
                       </td>
                     </tr>
                   ))}
@@ -1488,7 +1496,7 @@ export default function ReportsPage() {
                       <td style={{ padding: '12px', textAlign: 'center', color: '#f87171', fontWeight: 600 }}>{u.deceased}</td>
                       <td style={{ padding: '12px', textAlign: 'center', color: '#fbbf24', fontWeight: 600 }}>{u.disabled}</td>
                       <td style={{ padding: '12px', textAlign: 'right', fontWeight: 600, color: 'var(--emerald-success)', whiteSpace: 'nowrap' }}>
-                        {u.totalAmount.toLocaleString()} บ.
+                        {Number(u.totalAmount || 0).toLocaleString()} บ.
                       </td>
                       <td style={{ padding: '12px', textAlign: 'center', fontWeight: 700, color: YEAR_COLORS[0].text }}>
                         {u.compareByYear?.[selectedPolicyYear]?.total ?? 0} นาย

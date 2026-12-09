@@ -35,16 +35,10 @@ import SampleDocumentViewer from '@/components/SampleDocumentViewer';
 import { 
   MILITARY_RANKS, 
   PERSONNEL_TYPES, 
-  MILITARY_UNITS, 
   REQUIRED_DOCUMENTS, 
   validateCitizenId, 
   formatCitizenId,
   formatThaiDate,
-  getLevel1Units,
-  getLevel2Units,
-  getLevel3Units,
-  findUnitById,
-  getUnitBreadcrumb,
   validateAttachmentFile,
   MAX_FILE_SIZE_MB,
   getPersonnelTypeFromRank,
@@ -56,7 +50,14 @@ import {
   validateDateNotFuture,
   THAI_BANKS
 } from '@/lib/thai-utils';
-import { INITIAL_MILITARY_UNITS } from '@/lib/military-units';
+import {
+  INITIAL_MILITARY_UNITS,
+  getLevel1Units,
+  getLevel2Units,
+  getLevel3Units,
+  findUnitById,
+  getUnitBreadcrumb
+} from '@/lib/military-units';
 import LocationPicker from '@/components/LocationPicker';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import { CLAIM_STATUS } from '@/lib/constants';

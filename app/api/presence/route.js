@@ -13,6 +13,8 @@ function buildSelfInfo(clientInfo, selfRecord, isAdmin) {
   return {
     ip: isAdmin ? rawIp : maskIpAddress(rawIp),
     maskedIp: maskIpAddress(rawIp),
+    macAddress: isAdmin ? (selfRecord?.macAddress || null) : null,
+    deviceId: selfRecord?.deviceId || null,
     device: clientInfo.device,
     deviceType: clientInfo.deviceType,
     os: clientInfo.os,
@@ -86,6 +88,7 @@ export async function POST(request) {
 
     const action = body.action || 'ping';
     const sessionId = String(body.sessionId || '').trim().slice(0, 80);
+    const deviceId = body.deviceId ? String(body.deviceId).trim().slice(0, 48) : null;
     const path = String(body.path || '/').slice(0, 120);
 
     if (action === 'leave') {
@@ -102,7 +105,8 @@ export async function POST(request) {
       sessionId: sessionId || undefined,
       path,
       user,
-      clientInfo
+      clientInfo,
+      deviceId
     });
 
     // บันทึกสถิติผู้เข้าใช้งานสะสม (นับ 1 ครั้งต่อ 1 เซสชันผู้ใช้งานจริง ไม่นับ Bot และไม่นับซ้ำทุก Heartbeat)

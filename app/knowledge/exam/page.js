@@ -574,7 +574,6 @@ export default function ExamPage() {
   const answeredCount = Object.keys(answers).length;
   const totalCount = questions.length;
   const progressPercent = totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0;
-  const isTimeExpired = timeLeft <= 0;
 
   return (
     <div className="container" style={{ paddingTop: '20px', maxWidth: '860px' }}>

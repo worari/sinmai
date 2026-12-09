@@ -77,9 +77,6 @@ export default function SettingsPage() {
   const [pdpaSummary, setPdpaSummary] = useState(null);
   const [storageInfo, setStorageInfo] = useState(null);
 
-  // SLA Policy settings
-  const [slaDays, setSlaDays] = useState(30);
-  const [warningDays, setWarningDays] = useState(7);
   const [currentTheme, setCurrentTheme] = useState('teal');
 
   const getCurrentUserId = () => {

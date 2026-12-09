@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
+import VideoEmbedPlayer from '@/components/VideoEmbedPlayer';
+import { parseVideoUrl } from '@/lib/video-utils';
 
 const DEFAULT_MANUALS = [
   {
@@ -75,7 +77,7 @@ const DEFAULT_VIDEOS = [
     title: 'ขั้นตอนที่ 1: การลงทะเบียนและยื่นเสนอเรื่องผู้สูญเสียพร้อมแนบ 10 เอกสาร',
     role: 'สำหรับเจ้าหน้าที่หน่วยต้นสังกัด (ผู้เสนอเรื่อง)',
     duration: '4:20 นาที',
-    videoUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    videoUrl: '',
     description: 'คู่มือการกรอกข้อมูลผู้สูญเสีย ปักหมุดสถานที่ตามใบมรณบัตร และการแนบเอกสาร กพ.4',
     steps: ['เข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่หน่วย', 'กรอกข้อมูลผู้สูญเสีย ตรวจสอบเลข ปชช. ไม่ให้ซ้ำซ้อน', 'ปักหมุดพิกัดสถานที่เกิดเหตุตามใบมรณบัตร', 'อัปโหลดเอกสารประกอบ 10 รายการ'],
     updatedAt: '2026-10-01'
@@ -85,7 +87,7 @@ const DEFAULT_VIDEOS = [
     title: 'ขั้นตอนที่ 2: การตรวจเอกสารหลักฐาน และการตีกลับพร้อมคอมเมนต์',
     role: 'สำหรับ กสพ.กพ.ทบ. (เจ้าหน้าที่ตรวจสอบ)',
     duration: '3:45 นาที',
-    videoUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    videoUrl: '',
     description: 'การตรวจสอบเอกสาร 10 รายการ การบันทึกผลผ่าน/ตีกลับให้แก้ไข และการเสนอ จก.กพ.ทบ.',
     steps: ['เปิดรายการคำร้องที่หน่วยเสนอเรื่อง', 'ตรวจความสมบูรณ์ของเอกสารแต่ละรายการ', 'บันทึกข้อคิดเห็นกรณีให้แก้ไข', 'ส่งต่อเรื่องให้ผู้บังคับบัญชาอนุมัติ'],
     updatedAt: '2026-10-01'
@@ -95,7 +97,7 @@ const DEFAULT_VIDEOS = [
     title: 'ขั้นตอนที่ 3 & 4: การอนุมัติของผู้บังคับบัญชา และการโอนเงินของบริษัทประกันภัย',
     role: 'สำหรับ จก.กพ.ทบ. และ บริษัทประกันภัย',
     duration: '3:10 นาที',
-    videoUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    videoUrl: '',
     description: 'การลงนามอนุมัติในระบบ และการตรวจสอบจ่ายเงินสินไหม 60,000 หรือ 300,000 บาท',
     steps: ['จก.กพ.ทบ. พิจารณาลงนามอนุมัติ', 'ส่งเรื่องอัตโนมัติไปยัง บ.ประกันภัย', 'บ.ประกันภัย โอนเงินเข้าบัญชีทายาทพร้อมแนบสลิป', 'แจ้งเตือนสถานะทันทีบน Telegram'],
     updatedAt: '2026-10-01'
@@ -105,7 +107,7 @@ const DEFAULT_VIDEOS = [
     title: 'ขั้นตอนที่ 5: การติดตาม SLA 30 วัน และการรายงานชี้แจงความล่าช้า',
     role: 'สำหรับทุกหน่วยงาน และ สก.ทบ. รับทราบยอด',
     duration: '2:50 นาที',
-    videoUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    videoUrl: '',
     description: 'การควบคุมกรอบเวลา SLA 30 วัน เตือนล่วงหน้า 7 วัน และการแนบหนังสือชี้แจงเหตุผล',
     steps: ['ระบบตรวจนับจำนวนวันอัตโนมัติ', 'แจ้งเตือนสีส้มเมื่อเหลือ 7 วัน', 'ล็อคเตือนสีแดงเมื่อเกิน 30 วัน บังคับให้หน่วยชี้แจง', 'สก.ทบ. รับทราบยอดปิดเคส'],
     updatedAt: '2026-10-01'
@@ -143,7 +145,7 @@ export default function ManualsManagementPage() {
     title: '',
     role: 'สำหรับเจ้าหน้าที่หน่วย (ผู้เสนอเรื่อง)',
     duration: '3:30 นาที',
-    videoUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    videoUrl: '',
     description: '',
     stepsText: ''
   });
@@ -178,13 +180,13 @@ export default function ManualsManagementPage() {
   const loadData = async () => {
     try {
       const [resMan, resVid] = await Promise.all([
-        fetch('/api/content/manuals').then((r) => r.json()).catch(() => null),
-        fetch('/api/content/videos').then((r) => r.json()).catch(() => null)
+        fetch('/api/content/manuals', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
+        fetch('/api/content/videos', { cache: 'no-store' }).then((r) => r.json()).catch(() => null)
       ]);
-      if (resMan && resMan.success && resMan.manuals && resMan.manuals.length > 0) {
+      if (resMan && resMan.success && Array.isArray(resMan.manuals) && resMan.manuals.length > 0) {
         setManuals(resMan.manuals);
       }
-      if (resVid && resVid.success && resVid.videos && resVid.videos.length > 0) {
+      if (resVid && resVid.success && Array.isArray(resVid.videos) && resVid.videos.length > 0) {
         setVideos(resVid.videos);
       }
     } catch (e) {
@@ -245,6 +247,13 @@ export default function ManualsManagementPage() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+    } else if (m.id && (m.hasAttachment || m.hasFileData)) {
+      const a = document.createElement('a');
+      a.href = `/api/content/manuals?id=${encodeURIComponent(m.id)}&raw=1&download=1`;
+      a.download = m.fileName || `${m.title}.${(m.format || 'pdf').toLowerCase()}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
     } else if (m.fileUrl) {
       const a = document.createElement('a');
       a.href = m.fileUrl;
@@ -275,7 +284,7 @@ export default function ManualsManagementPage() {
         desc: manual.desc,
         fileUrl: manual.fileUrl,
         fileName: manual.fileName || '',
-        fileData: manual.fileData || null,
+        fileData: manual.fileData !== undefined ? manual.fileData : undefined,
         category: manual.category
       });
     } else {
@@ -377,7 +386,7 @@ export default function ManualsManagementPage() {
         title: '',
         role: 'สำหรับเจ้าหน้าที่หน่วยต้นสังกัด',
         duration: '3:00 นาที',
-        videoUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+        videoUrl: '',
         description: '',
         stepsText: '1. เข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่\n2. กรอกข้อมูลตามแบบฟอร์ม\n3. แนบเอกสารหลักฐาน'
       });
@@ -719,9 +728,19 @@ export default function ManualsManagementPage() {
                       </div>
 
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <span style={{ fontWeight: 600, fontSize: '15px', color: '#fff' }}>{v.title}</span>
                           <span className="badge badge-amber" style={{ fontSize: '11px' }}>{v.duration}</span>
+                          {(() => {
+                            const vi = parseVideoUrl(v.videoUrl);
+                            if (vi.platform === 'youtube') {
+                              return <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '999px', background: 'rgba(239,68,68,0.18)', border: '1px solid rgba(239,68,68,0.45)', color: '#fca5a5', fontWeight: 600 }}>▶ {vi.label}</span>;
+                            }
+                            if (vi.platform === 'tiktok') {
+                              return <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '999px', background: 'rgba(6,182,212,0.18)', border: '1px solid rgba(6,182,212,0.45)', color: '#67e8f9', fontWeight: 600 }}>♪ TikTok</span>;
+                            }
+                            return null;
+                          })()}
                         </div>
                         <div style={{ fontSize: '13px', color: 'var(--gold-light)', marginTop: '2px' }}>{v.role}</div>
                         {v.description && (
@@ -997,7 +1016,7 @@ export default function ManualsManagementPage() {
           zIndex: 100,
           padding: '20px'
         }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '620px', padding: '28px', background: 'rgba(12, 22, 48, 0.98)' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto', padding: '28px', background: 'rgba(12, 22, 48, 0.98)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--border-glass)', paddingBottom: '12px' }}>
               <h3 style={{ fontSize: '18px', color: 'var(--gold-light)' }}>
                 {editingVideo ? 'แก้ไขข้อมูลคลิปวิดีโอ' : 'เพิ่มคลิปวิดีโอสอนการใช้งานใหม่'}
@@ -1047,15 +1066,39 @@ export default function ManualsManagementPage() {
               </div>
 
               <div className="form-group">
-                <label className="form-label required">URL คลิปวิดีโอ (YouTube Embed URL หรือ MP4)</label>
+                <label className="form-label required">URL คลิปวิดีโอ (รองรับ YouTube, YouTube Shorts, TikTok หรือ MP4)</label>
                 <input 
                   type="text" 
                   className="form-input"
-                  placeholder="https://www.youtube.com/embed/..."
+                  placeholder="เช่น https://www.youtube.com/watch?v=... หรือ https://www.tiktok.com/@user/video/..."
                   value={videoForm.videoUrl}
                   onChange={(e) => setVideoForm({ ...videoForm, videoUrl: e.target.value })}
                   required
                 />
+                {videoForm.videoUrl && (() => {
+                  const previewInfo = parseVideoUrl(videoForm.videoUrl);
+                  return (
+                    <div style={{ marginTop: '8px' }}>
+                      <div style={{ fontSize: '12px', color: previewInfo.embedUrl ? 'var(--emerald-success)' : 'var(--gold-light)', marginBottom: previewInfo.embedUrl ? '8px' : 0 }}>
+                        {previewInfo.embedUrl
+                          ? `✓ ตรวจพบลิงก์ ${previewInfo.label} — สามารถฝังเล่นบนหน้า Portal ได้ทันที`
+                          : previewInfo.isShortLink
+                            ? 'ℹ️ ตรวจพบลิงก์ย่อ TikTok — ระบบจะแปลงเป็นลิงก์วิดีโอเต็มอัตโนมัติเมื่อกดบันทึก'
+                            : `ℹ️ รูปแบบลิงก์: ${previewInfo.label}`}
+                      </div>
+                      {previewInfo.embedUrl && (
+                        <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-glass)' }}>
+                          <VideoEmbedPlayer
+                            videoUrl={videoForm.videoUrl}
+                            title={videoForm.title}
+                            duration={videoForm.duration}
+                            compact
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="form-group">

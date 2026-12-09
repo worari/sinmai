@@ -4,6 +4,33 @@ import { db } from '@/lib/db';
 import { validateCitizenId, validateAttachmentFile, validateName, validateDateNotFuture } from '@/lib/thai-utils';
 import { requireAuth } from '@/lib/api-auth';
 
+export const dynamic = 'force-dynamic';
+
+const ALLOWED_PATCH_STATUSES = new Set([
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'REJECTED_BY_KSP',
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'INSURANCE_PROCESSING',
+  'DOC_REQUESTED',
+  'PAID',
+  'SK_NOTIFIED'
+]);
+
+const ALLOWED_EXTRA_FIELDS = new Set([
+  'approvalDocument',
+  'paymentDetails',
+  'transferDetails',
+  'rejectedReason',
+  'docRequestReason',
+  'approvedAt',
+  'paidAt',
+  'skNotifiedAt',
+  'insuranceNote',
+  'commanderNote'
+]);
+
 export async function GET(request, { params }) {
   try {
     const auth = await requireAuth(request, db);
@@ -28,6 +55,7 @@ export async function GET(request, { params }) {
           success: true,
           claim: {
             ...summary,
+            paymentDetails: claim.paymentDetails,
             timeline: claim.timeline || []
           }
         },
@@ -207,34 +235,55 @@ export async function PATCH(request, { params }) {
     const user = auth.user;
 
     const { id } = params;
-    const { newStatus, remark, extraData } = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || !body.newStatus) {
+      return NextResponse.json({ success: false, message: 'กรุณาระบุสถานะใหม่ (newStatus)' }, { status: 400 });
+    }
+    const { newStatus, remark, extraData } = body;
 
-    // Role-based workflow validation
-    if (newStatus === 'UNDER_REVIEW' || newStatus === 'REJECTED_BY_KSP' || newStatus === 'PENDING_APPROVAL') {
-      if (user.role !== 'KSP_OFFICER' && user.role !== 'ADMIN') {
+    if (!ALLOWED_PATCH_STATUSES.has(newStatus)) {
+      return NextResponse.json({ success: false, message: 'สถานะคำร้องไม่ถูกต้อง' }, { status: 400 });
+    }
+
+    // Role-based workflow validation (strict allowlist)
+    if (newStatus === 'SUBMITTED') {
+      if (!['UNIT_OFFICER', 'KSP_OFFICER', 'ADMIN'].includes(user.role)) {
+        return NextResponse.json({ success: false, message: 'ไม่มีสิทธิ์ยื่นส่งคำร้องในขั้นตอนนี้' }, { status: 403 });
+      }
+    } else if (newStatus === 'UNDER_REVIEW' || newStatus === 'PENDING_APPROVAL') {
+      if (!['KSP_OFFICER', 'ADMIN'].includes(user.role)) {
         return NextResponse.json({ success: false, message: 'เฉพาะเจ้าหน้าที่ กพ.ทบ.(กสพ.ฯ) เท่านั้นที่ดำเนินการขั้นตอนนี้ได้' }, { status: 403 });
       }
-    }
-
-    if (newStatus === 'APPROVED') {
-      if (user.role !== 'COMMANDER' && user.role !== 'ADMIN') {
+    } else if (newStatus === 'REJECTED_BY_KSP') {
+      if (!['KSP_OFFICER', 'COMMANDER', 'ADMIN'].includes(user.role)) {
+        return NextResponse.json({ success: false, message: 'เฉพาะเจ้าหน้าที่ กสพ.ฯ หรือผู้บังคับบัญชา (จก.กพ.ทบ.) เท่านั้นที่ส่งกลับแก้ไข/ทบทวนได้' }, { status: 403 });
+      }
+    } else if (newStatus === 'APPROVED') {
+      if (!['COMMANDER', 'ADMIN'].includes(user.role)) {
         return NextResponse.json({ success: false, message: 'เฉพาะผู้บังคับบัญชา (จก.กพ.ทบ.) เท่านั้นที่สามารถอนุมัติได้' }, { status: 403 });
       }
-    }
-
-    if (newStatus === 'PAID' || newStatus === 'DOC_REQUESTED') {
-      if (user.role !== 'INSURANCE_REP' && user.role !== 'ADMIN') {
+    } else if (newStatus === 'INSURANCE_PROCESSING' || newStatus === 'PAID' || newStatus === 'DOC_REQUESTED') {
+      if (!['INSURANCE_REP', 'ADMIN'].includes(user.role)) {
         return NextResponse.json({ success: false, message: 'เฉพาะตัวแทนบริษัทประกันภัยเท่านั้นที่สามารถดำเนินการขั้นตอนนี้ได้' }, { status: 403 });
       }
-    }
-
-    if (newStatus === 'SK_NOTIFIED') {
-      if (user.role !== 'SK_OFFICER' && user.role !== 'ADMIN') {
+    } else if (newStatus === 'SK_NOTIFIED') {
+      if (!['SK_OFFICER', 'ADMIN'].includes(user.role)) {
         return NextResponse.json({ success: false, message: 'เฉพาะเจ้าหน้าที่ สก.ทบ. เท่านั้นที่บันทึกรับทราบได้' }, { status: 403 });
       }
     }
 
-    const updatedClaim = db.updateClaimStatus(id, newStatus, user, remark, extraData, { deferPersist: true });
+    // ป้องกัน Mass Assignment: คัดเฉพาะฟิลด์ที่อนุญาตใน extraData
+    let safeExtraData = undefined;
+    if (extraData && typeof extraData === 'object' && !Array.isArray(extraData)) {
+      safeExtraData = {};
+      for (const [k, v] of Object.entries(extraData)) {
+        if (ALLOWED_EXTRA_FIELDS.has(k)) {
+          safeExtraData[k] = v;
+        }
+      }
+    }
+
+    const updatedClaim = db.updateClaimStatus(id, newStatus, user, remark, safeExtraData, { deferPersist: true });
     await db.persistClaimFast(updatedClaim);
     const summary = db.toClaimSummary(updatedClaim);
     return NextResponse.json(
@@ -242,6 +291,7 @@ export async function PATCH(request, { params }) {
         success: true,
         claim: {
           ...summary,
+          paymentDetails: updatedClaim.paymentDetails,
           timeline: updatedClaim.timeline || []
         }
       },
@@ -260,12 +310,16 @@ export async function DELETE(request, { params }) {
 
     const { id } = params;
     const result = db.deleteClaim(id, user);
-    await db.flush();
-    return NextResponse.json({
-      success: true,
-      message: `ลบคำร้อง ${result.deletedClaim.trackingCode} เรียบร้อยแล้ว`,
-      ...result
-    });
+    await db.deleteClaimFast(id);
+    return NextResponse.json(
+      {
+        success: true,
+        message: `ลบคำร้อง ${result.deletedClaim.trackingCode} เรียบร้อยแล้ว`,
+        deletedId: result.deletedClaim.id,
+        trackingCode: result.deletedClaim.trackingCode
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 400 });
   }

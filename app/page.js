@@ -40,6 +40,8 @@ import {
 import { formatThaiDate } from '@/lib/thai-utils';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
+import VideoEmbedPlayer from '@/components/VideoEmbedPlayer';
+import { parseVideoUrl } from '@/lib/video-utils';
 
 export default function PortalHomePage() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -106,6 +108,13 @@ export default function PortalHomePage() {
     if (doc.fileData) {
       const a = document.createElement('a');
       a.href = doc.fileData;
+      a.download = doc.fileName || `${doc.title}.${(doc.format || 'pdf').toLowerCase()}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } else if (doc.id && (doc.hasAttachment || doc.hasFileData)) {
+      const a = document.createElement('a');
+      a.href = `/api/content/manuals?id=${encodeURIComponent(doc.id)}&raw=1&download=1`;
       a.download = doc.fileName || `${doc.title}.${(doc.format || 'pdf').toLowerCase()}`;
       document.body.appendChild(a);
       a.click();
@@ -193,7 +202,7 @@ export default function PortalHomePage() {
         category: doc.category || 'แบบฟอร์มรายงาน',
         fileUrl: doc.fileUrl || '/downloads/document.pdf',
         fileName: doc.fileName || '',
-        fileData: doc.fileData || null
+        fileData: doc.fileData !== undefined ? doc.fileData : undefined
       });
     } else {
       setEditingCardDoc({ isNew: true });
@@ -371,23 +380,24 @@ export default function PortalHomePage() {
   const fetchContent = async () => {
     try {
       const [resMan, resVid] = await Promise.all([
-        fetch('/api/content/manuals').then(r => r.json()).catch(() => ({})),
-        fetch('/api/content/videos').then(r => r.json()).catch(() => ({}))
+        fetch('/api/content/manuals', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+        fetch('/api/content/videos', { cache: 'no-store' }).then(r => r.json()).catch(() => null)
       ]);
-      if (resMan && resMan.success && resMan.manuals && resMan.manuals.length > 0) {
-        setManuals(resMan.manuals);
+      if (resMan && resMan.success && Array.isArray(resMan.manuals)) {
+        setManuals(resMan.manuals.length > 0 ? resMan.manuals : DOWNLOAD_DOCS);
       } else {
-        setManuals(DOWNLOAD_DOCS);
+        setManuals((prev) => (prev && prev.length > 0 ? prev : DOWNLOAD_DOCS));
       }
-      if (resVid && resVid.success && resVid.videos && resVid.videos.length > 0) {
-        setVideos(resVid.videos);
-        setActiveVideo(resVid.videos[0].id);
+      if (resVid && resVid.success && Array.isArray(resVid.videos)) {
+        const nextVideos = resVid.videos.length > 0 ? resVid.videos : TUTORIAL_VIDEOS;
+        setVideos(nextVideos);
+        setActiveVideo((prev) => (nextVideos.some((v) => v.id === prev) ? prev : nextVideos[0].id));
       } else {
-        setVideos(TUTORIAL_VIDEOS);
+        setVideos((prev) => (prev && prev.length > 0 ? prev : TUTORIAL_VIDEOS));
       }
     } catch (e) {
-      setManuals(DOWNLOAD_DOCS);
-      setVideos(TUTORIAL_VIDEOS);
+      setManuals((prev) => (prev && prev.length > 0 ? prev : DOWNLOAD_DOCS));
+      setVideos((prev) => (prev && prev.length > 0 ? prev : TUTORIAL_VIDEOS));
     }
   };
 
@@ -499,7 +509,7 @@ export default function PortalHomePage() {
 
             <h1 style={{ fontSize: 'clamp(20px, 4.5vw, 28px)', lineHeight: 1.35, marginBottom: '12px' }}>
               ระบบเสนอขอรับสิทธิเงินค่าสินไหมทดแทน <br />
-              <span className="gold-gradient-text">กรมกำลังพลทหารบก (กพ.ทบ.) ร่วมกับ กรมสวัสดิการทหารบก (สก.ทบ.)</span>
+              <span className="gold-gradient-text">กรมกำลังพลทหารบก (กพ.ทบ.)</span>
             </h1>
 
             <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(13.5px, 2.5vw, 15px)', lineHeight: 1.7, marginBottom: '22px' }}>
@@ -743,30 +753,39 @@ export default function PortalHomePage() {
 
           return (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(displayedVideos.length, 4)}, 1fr)`, gap: '10px', marginBottom: '20px' }}>
-                {displayedVideos.map((v, idx) => (
-                  <button
-                    key={v.id || idx}
-                    onClick={() => setActiveVideo(v.id)}
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      background: activeVideo === v.id ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-                      border: activeVideo === v.id ? '1px solid var(--gold-primary)' : '1px solid var(--border-glass)',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      color: '#fff',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <div style={{ fontSize: '11px', color: activeVideo === v.id ? 'var(--gold-primary)' : 'var(--text-dim)', fontWeight: 600 }}>
-                      ตอนที่ {idx + 1} • {v.duration}
-                    </div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '4px', lineHeight: 1.4 }}>
-                      {v.title ? v.title.split(':')[0] : `วิดีโอที่ ${idx + 1}`}
-                    </div>
-                  </button>
-                ))}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginBottom: '20px' }}>
+                {displayedVideos.map((v, idx) => {
+                  const vInfo = parseVideoUrl(v.videoUrl);
+                  return (
+                    <button
+                      key={v.id || idx}
+                      onClick={() => setActiveVideo(v.id)}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '8px',
+                        background: activeVideo === v.id ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255, 255, 255, 0.03)',
+                        border: activeVideo === v.id ? '1px solid var(--gold-primary)' : '1px solid var(--border-glass)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        color: '#fff',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', fontSize: '11px', color: activeVideo === v.id ? 'var(--gold-primary)' : 'var(--text-dim)', fontWeight: 600 }}>
+                        <span>ตอนที่ {idx + 1} • {v.duration}</span>
+                        {vInfo.platform === 'youtube' && (
+                          <span style={{ color: '#fca5a5', fontSize: '10px' }}>▶ YouTube</span>
+                        )}
+                        {vInfo.platform === 'tiktok' && (
+                          <span style={{ color: '#67e8f9', fontSize: '10px' }}>♪ TikTok</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '4px', lineHeight: 1.4 }}>
+                        {v.title ? v.title.split(':')[0] : `วิดีโอที่ ${idx + 1}`}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Video Player Display Card */}
@@ -777,47 +796,19 @@ export default function PortalHomePage() {
                   border: '1px solid var(--border-subtle)',
                   overflow: 'hidden',
                   display: 'grid',
-                  gridTemplateColumns: '1.4fr 1fr'
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))'
                 }}>
-                  {/* Simulated Video Canvas */}
+                  {/* Embedded Video Player (YouTube / TikTok / MP4) */}
                   <div style={{
-                    minHeight: '320px',
-                    background: 'radial-gradient(circle at center, #162447 0%, #070d1e 100%)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative',
                     borderRight: '1px solid var(--border-glass)',
-                    padding: '20px',
-                    textAlign: 'center'
+                    borderBottom: '1px solid var(--border-glass)',
+                    minHeight: '300px'
                   }}>
-                    <div style={{
-                      width: '68px',
-                      height: '68px',
-                      borderRadius: '50%',
-                      background: 'rgba(212, 175, 55, 0.3)',
-                      border: '2px solid var(--gold-primary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      boxShadow: '0 0 25px rgba(212, 175, 55, 0.4)',
-                      marginBottom: '16px'
-                    }}>
-                      <PlayCircle size={38} color="var(--gold-primary)" />
-                    </div>
-                    <div style={{ fontSize: '16px', fontWeight: 600, color: '#fff', maxWidth: '90%' }}>
-                      {currentVid.title}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--gold-light)', marginTop: '6px' }}>
-                      ความยาว: {currentVid.duration} • กรมกำลังพลทหารบก (กสพ.กพ.ทบ.)
-                    </div>
-                    {currentVid.videoUrl && (
-                      <div style={{ marginTop: '10px', fontSize: '11px', color: 'var(--cyan-accent)' }}>
-                        🔗 ลิงก์สื่อ: {currentVid.videoUrl}
-                      </div>
-                    )}
+                    <VideoEmbedPlayer
+                      videoUrl={currentVid.videoUrl}
+                      title={currentVid.title}
+                      duration={currentVid.duration}
+                    />
                   </div>
 
                   {/* Video Step Guide */}
@@ -926,10 +917,11 @@ export default function PortalHomePage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
                 gap: '14px'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flex: '1 1 220px' }}>
                 <div style={{
                   width: '42px',
                   height: '42px',
@@ -1750,13 +1742,26 @@ export default function PortalHomePage() {
               </div>
 
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">URL ลิงก์คลิปวิดีโอ (YouTube / Embed)</label>
+                <label className="form-label">URL ลิงก์คลิปวิดีโอ (รองรับ YouTube, YouTube Shorts, TikTok, MP4)</label>
                 <input
                   type="text"
                   className="form-input"
+                  placeholder="เช่น https://www.youtube.com/watch?v=... หรือ https://www.tiktok.com/@user/video/..."
                   value={videoCardForm.videoUrl}
                   onChange={(e) => setVideoCardForm({ ...videoCardForm, videoUrl: e.target.value })}
                 />
+                {videoCardForm.videoUrl && (() => {
+                  const previewInfo = parseVideoUrl(videoCardForm.videoUrl);
+                  return (
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: previewInfo.embedUrl ? 'var(--emerald-success)' : 'var(--gold-light)' }}>
+                      {previewInfo.embedUrl
+                        ? `✓ ตรวจพบลิงก์ ${previewInfo.label} — พร้อมฝังเล่นวิดีโอบนหน้า Portal ทันที`
+                        : previewInfo.isShortLink
+                          ? 'ℹ️ ตรวจพบลิงก์ย่อ TikTok — ระบบจะแปลงเป็นลิงก์วิดีโออัตโนมัติเมื่อกดบันทึก'
+                          : `ℹ️ รูปแบบลิงก์: ${previewInfo.label}`}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="form-group" style={{ marginBottom: 0 }}>

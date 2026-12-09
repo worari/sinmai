@@ -48,8 +48,17 @@ function dataURItoBlob(dataURI) {
   }
 }
 
-// แคชไฟล์เอกสารที่โหลดแล้วในหน่วยความจำฝั่ง Client เพื่อเปิดดูซ้ำได้ทันที 0ms
+// แคชไฟล์เอกสารที่โหลดแล้วในหน่วยความจำฝั่ง Client แบบ LRU จำกัดสูงสุด 6 ไฟล์เพื่อป้องกัน Browser OOM
 const DOC_FILE_CACHE = new Map();
+const MAX_DOC_CACHE_ENTRIES = 6;
+function setDocCache(key, value) {
+  if (DOC_FILE_CACHE.has(key)) DOC_FILE_CACHE.delete(key);
+  DOC_FILE_CACHE.set(key, value);
+  while (DOC_FILE_CACHE.size > MAX_DOC_CACHE_ENTRIES) {
+    const oldestKey = DOC_FILE_CACHE.keys().next().value;
+    DOC_FILE_CACHE.delete(oldestKey);
+  }
+}
 
 export default function SampleDocumentViewer({ 
   doc, 
@@ -58,6 +67,9 @@ export default function SampleDocumentViewer({
   initialZoom = 100
 }) {
   const [zoomLevel, setZoomLevel] = useState(initialZoom);
+  useEffect(() => {
+    setZoomLevel(initialZoom);
+  }, [initialZoom]);
   const [viewTab, setViewTab] = useState('attached'); // 'attached' | 'summary'
   const [localFileData, setLocalFileData] = useState(doc?.fileData || null);
   const [localFileName, setLocalFileName] = useState(doc?.fileName || '');
@@ -78,19 +90,26 @@ export default function SampleDocumentViewer({
       return;
     }
 
-    const canFetchFromApi =
+    const canFetchFromClaimApi =
       claim?.id &&
       (doc?.hasFileData || doc?.uploaded || doc?.isApprovalOrder) &&
       (doc?.index !== undefined && doc?.index !== null);
 
-    if (!canFetchFromApi) {
+    const canFetchFromManualApi =
+      !claim?.id &&
+      doc?.id &&
+      (doc?.hasFileData || doc?.hasAttachment);
+
+    if (!canFetchFromClaimApi && !canFetchFromManualApi) {
       setLocalFileData(null);
       setLoadingRealFile(false);
       return;
     }
 
-    const docKey = doc.isApprovalOrder || doc.index === 'อนุมัติ' ? 'approval' : String(doc.index);
-    const cacheKey = `${claim.id}:${docKey}:${doc.fileName || ''}:${doc.updatedAt || ''}`;
+    const docKey = canFetchFromClaimApi
+      ? (doc.isApprovalOrder || doc.index === 'อนุมัติ' ? 'approval' : String(doc.index))
+      : `manual:${doc.id}`;
+    const cacheKey = `${claim?.id || 'portal'}:${docKey}:${doc.fileName || ''}:${doc.updatedAt || ''}`;
     if (DOC_FILE_CACHE.has(cacheKey)) {
       const cached = DOC_FILE_CACHE.get(cacheKey);
       setLocalFileData(cached.fileData || null);
@@ -104,6 +123,26 @@ export default function SampleDocumentViewer({
 
     (async () => {
       try {
+        if (canFetchFromManualApi) {
+          const res = await fetch(`/api/content/manuals?id=${encodeURIComponent(doc.id)}`, {
+            cache: 'no-store'
+          });
+          const data = await res.json().catch(() => ({}));
+          if (cancelled) return;
+          if (res.ok && data.success && data.manual?.fileData) {
+            setDocCache(cacheKey, {
+              fileData: data.manual.fileData,
+              fileName: data.manual.fileName || doc.fileName || ''
+            });
+            setLocalFileData(data.manual.fileData);
+            if (data.manual.fileName) setLocalFileName(data.manual.fileName);
+          } else {
+            setLocalFileData(null);
+          }
+          setLoadingRealFile(false);
+          return;
+        }
+
         let uid = '';
         if (typeof window !== 'undefined') {
           try {
@@ -146,7 +185,7 @@ export default function SampleDocumentViewer({
     return () => {
       cancelled = true;
     };
-  }, [doc?.index, doc?.fileData, doc?.fileName, doc?.hasFileData, doc?.uploaded, doc?.updatedAt, doc?.isApprovalOrder, claim?.id]);
+  }, [doc?.id, doc?.index, doc?.fileData, doc?.fileName, doc?.hasFileData, doc?.hasAttachment, doc?.uploaded, doc?.updatedAt, doc?.isApprovalOrder, claim?.id]);
 
   // แปลง base64 เป็น Blob URL เพื่อให้เบราว์เซอร์สามารถแสดงผล PDF ขนาดใหญ่ได้อย่างราบรื่น
   useEffect(() => {

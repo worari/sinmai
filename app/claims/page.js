@@ -334,9 +334,13 @@ export default function ClaimsListPage() {
     window.addEventListener('rta_auth_change', handleAuth);
 
     const socket = getSocketClient();
+    let syncTimer = null;
     const syncLive = () => {
-      const u = readUser();
-      if (u?.id) loadClaims(u, latestQueryRef.current);
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        const u = readUser();
+        if (u?.id) loadClaims(u, latestQueryRef.current);
+      }, 600);
     };
 
     if (socket) {
@@ -346,6 +350,7 @@ export default function ClaimsListPage() {
     }
 
     return () => {
+      if (syncTimer) clearTimeout(syncTimer);
       window.removeEventListener('rta_auth_change', handleAuth);
       if (socket) {
         socket.off('claim_created', syncLive);
@@ -522,6 +527,15 @@ export default function ClaimsListPage() {
         e.target.value = '';
       }
     };
+    reader.onerror = () => {
+      setUploadingDocIndex(null);
+      e.target.value = '';
+      triggerStatusPopup({
+        type: 'danger',
+        title: 'อ่านไฟล์ไม่สำเร็จ',
+        message: 'ไม่สามารถอ่านไฟล์จากอุปกรณ์ได้ กรุณาลองเลือกไฟล์ใหม่อีกครั้ง'
+      });
+    };
     reader.readAsDataURL(file);
   };
 
@@ -531,8 +545,11 @@ export default function ClaimsListPage() {
     if (!confirm(`ยืนยันการลบไฟล์แนบของเอกสารข้อที่ ${docIndex} หรือไม่?`)) return;
 
     try {
-      const res = await fetch(`/api/claims/${selectedClaimForDocs.id}/document?userId=${currentUser?.id}&docIndex=${docIndex}`, {
-        method: 'DELETE'
+      const params = new URLSearchParams({ docIndex: String(docIndex) });
+      if (currentUser?.id) params.set('userId', currentUser.id);
+      const res = await fetch(`/api/claims/${selectedClaimForDocs.id}/document?${params.toString()}`, {
+        method: 'DELETE',
+        credentials: 'include'
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -668,8 +685,12 @@ export default function ClaimsListPage() {
     if (!selectedClaimForDelete) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/claims/${selectedClaimForDelete.id}?userId=${currentUser?.id}`, {
-        method: 'DELETE'
+      const deleteUrl = currentUser?.id
+        ? `/api/claims/${selectedClaimForDelete.id}?userId=${encodeURIComponent(currentUser.id)}`
+        : `/api/claims/${selectedClaimForDelete.id}`;
+      const res = await fetch(deleteUrl, {
+        method: 'DELETE',
+        credentials: 'include'
       });
       const data = await res.json();
       if (!res.ok || !data.success) {

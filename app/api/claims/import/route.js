@@ -37,6 +37,16 @@ export async function POST(request) {
           { status: 400 }
         );
       }
+      if (file.size > 15 * 1024 * 1024) {
+        return NextResponse.json(
+          { success: false, message: 'ขนาดไฟล์นำเข้าต้องไม่เกิน 15 MB' },
+          { status: 400 }
+        );
+      }
+
+      // เฉพาะ ADMIN เท่านั้นที่สามารถล้างข้อมูลเดิมหรือเขียนทับคำร้องของหน่วยอื่นได้
+      const safeClearBeforeImport = user.role === 'ADMIN' ? clearBeforeImport : false;
+      const safeOverwriteExisting = user.role === 'ADMIN' ? overwriteExisting : false;
 
       const arrayBuffer = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
@@ -64,10 +74,19 @@ export async function POST(request) {
         });
       }
 
+      const scopedClaims = user.role === 'ADMIN'
+        ? parsed.claims
+        : parsed.claims.map((c) => ({
+            ...c,
+            unitId: user.unitId || c.unitId,
+            unitName: user.unitName || c.unitName,
+            status: 'DRAFT'
+          }));
+
       // บันทึกข้อมูลลงฐานข้อมูลจริง
-      const importResult = db.importClaims(parsed.claims, {
-        overwriteExisting,
-        clearBeforeImport,
+      const importResult = db.importClaims(scopedClaims, {
+        overwriteExisting: safeOverwriteExisting,
+        clearBeforeImport: safeClearBeforeImport,
         currentActor: user,
         user
       });
@@ -88,9 +107,20 @@ export async function POST(request) {
       return NextResponse.json({ success: false, message: 'ไม่พบรายการข้อมูลคำร้องที่ต้องการนำเข้า' }, { status: 400 });
     }
 
-    const importResult = db.importClaims(claims, {
-      overwriteExisting: Boolean(overwriteExisting),
-      clearBeforeImport: Boolean(clearBeforeImport),
+    const safeClear = user.role === 'ADMIN' ? Boolean(clearBeforeImport) : false;
+    const safeOverwrite = user.role === 'ADMIN' ? Boolean(overwriteExisting) : false;
+    const scopedJsonClaims = user.role === 'ADMIN'
+      ? claims
+      : claims.map((c) => ({
+          ...c,
+          unitId: user.unitId || c.unitId,
+          unitName: user.unitName || c.unitName,
+          status: 'DRAFT'
+        }));
+
+    const importResult = db.importClaims(scopedJsonClaims, {
+      overwriteExisting: safeOverwrite,
+      clearBeforeImport: safeClear,
       currentActor: user,
       user
     });

@@ -9,7 +9,7 @@ import MobileBottomNav from '@/components/MobileBottomNav';
 import StatusModal from '@/components/StatusModal';
 import NotificationToast from '@/components/NotificationToast';
 import PdpaConsentBanner from '@/components/PdpaConsentBanner';
-import { getOrCreatePresenceSessionId } from '@/components/LivePresenceMonitor';
+import { getOrCreatePresenceSessionId, getOrCreateDeviceFingerprint } from '@/components/LivePresenceMonitor';
 import Link from 'next/link';
 import { Shield, Lock, LogIn, ArrowLeft, UserCheck } from 'lucide-react';
 
@@ -70,9 +70,10 @@ export default function AppShell({ children }) {
       checkAuth(false);
       const savedUser = localStorage.getItem('rta_user');
       if (!savedUser) {
+        const currentPath = typeof window !== 'undefined' ? window.location.pathname : pathname;
         const publicRoutes = ['/', '/login', '/register', '/reset-password', '/track'];
-        if (!publicRoutes.includes(pathname)) {
-          router.replace('/login?redirect=' + encodeURIComponent(pathname));
+        if (!publicRoutes.includes(currentPath)) {
+          router.replace('/login?redirect=' + encodeURIComponent(currentPath));
         }
       }
     };
@@ -118,12 +119,14 @@ export default function AppShell({ children }) {
     if (!sid) return;
 
     const sendHeartbeat = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetch('/api/presence', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId: sid,
+          deviceId: getOrCreateDeviceFingerprint(),
           path: pathname || '/',
           action: 'ping'
         })
@@ -138,7 +141,7 @@ export default function AppShell({ children }) {
     };
 
     sendHeartbeat();
-    const timer = setInterval(sendHeartbeat, 30000);
+    const timer = setInterval(sendHeartbeat, 45000);
 
     const handleLeave = () => {
       try {
@@ -159,18 +162,23 @@ export default function AppShell({ children }) {
     };
   }, [pathname, currentUser?.id, currentUser?.unitId]);
 
-  // ตรวจสอบสิทธิการใช้งานระบบจากสถานะแบบทดสอบความรู้ (ผ่าน=ใช้งานได้, ไม่ผ่าน=ใช้งานไม่ได้)
+  // ตรวจสอบสิทธิการใช้งานระบบจากสถานะแบบทดสอบความรู้ (ข้ามสำหรับ ADMIN และไม่ยิงซ้ำทุกครั้งที่เปลี่ยนหน้า)
   useEffect(() => {
     const fetchKnowledge = async () => {
-      if (!currentUser) {
+      if (!currentUser?.id) {
         setKnowledgeStatus(null);
+        setKnowledgeLoading(false);
+        return;
+      }
+      if (currentUser.role === 'ADMIN') {
+        setKnowledgeStatus({ success: true, canAccess: true, exempt: true });
         setKnowledgeLoading(false);
         return;
       }
       try {
         const res = await fetch(
           `/api/knowledge/can-access?userId=${encodeURIComponent(currentUser.id)}&_t=${Date.now()}`,
-          { cache: 'no-store' }
+          { cache: 'no-store', credentials: 'include' }
         );
         const data = await res.json();
         if (data.success) {
@@ -202,7 +210,7 @@ export default function AppShell({ children }) {
     return () => {
       window.removeEventListener('rta_knowledge_change', handleKnowledgeChange);
     };
-  }, [currentUser, pathname]);
+  }, [currentUser?.id, currentUser?.role]);
 
   // หน้าสาธารณะที่ไม่ต้อง Login ก็สามารถเข้าดูได้
   const isPublicRoute = 
@@ -337,7 +345,7 @@ export default function AppShell({ children }) {
         }}>
           <div className="container">
             <p style={{ color: 'var(--text-muted)', marginBottom: '4px' }}>
-              กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.กพ.ทบ.) ร่วมกับ กรมสวัสดิการทหารบก (สก.ทบ.)
+              กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.กพ.ทบ.)
             </p>
             <p>
               ระบบเสนอขอรับสิทธิเงินค่าสินไหมทดแทนกำลังพล • รองรับการติดตาม Timeline SLA 30 วัน • ป้องกันสิทธิ์แบบ Role Base (RBAC)

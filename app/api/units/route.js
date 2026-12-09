@@ -31,8 +31,10 @@ export async function GET(request) {
       });
     }
 
-    // ส่งออกข้อมูลโครงสร้างหน่วยทั้งหมดเป็นไฟล์ Excel (.xlsx)
+    // ส่งออกข้อมูลโครงสร้างหน่วยทั้งหมดเป็นไฟล์ Excel (.xlsx) (เฉพาะ ADMIN)
     if (exportFormat === 'excel') {
+      const auth = await requireAuth(request, db, { roles: ['ADMIN'] });
+      if (auth.response) return auth.response;
       const allUnits = db.getAllUnits({ level, parentId, status, search });
       const exportBuffer = exportUnitsToExcel(allUnits);
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');

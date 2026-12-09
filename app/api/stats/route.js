@@ -13,6 +13,8 @@ export async function GET(request) {
     const fiscalYear = searchParams.get('fiscalYear');
     const compareFiscalYear = searchParams.get('compareFiscalYear');
     const periodType = searchParams.get('periodType') || 'fiscal';
+    const startDate = (searchParams.get('startDate') || '').trim() || null;
+    const endDate = (searchParams.get('endDate') || '').trim() || null;
     const compareYearsParam = searchParams.get('compareYears');
     const compareYears = compareYearsParam
       ? compareYearsParam.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n))
@@ -20,7 +22,9 @@ export async function GET(request) {
 
     const stats = db.getStatistics(fiscalYear, compareFiscalYear, {
       periodType,
-      compareYears
+      compareYears,
+      startDate,
+      endDate
     });
     return NextResponse.json(
       { success: true, stats },

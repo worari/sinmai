@@ -50,6 +50,11 @@ app.prepare().then(async () => {
 
   const server = createServer(async (req, res) => {
     try {
+      // แนบ TCP Peer IP จริงจาก socket ให้ Next.js Route Handlers อ่านได้แม้ไม่มี Nginx X-Real-IP
+      const peerRaw = req.socket?.remoteAddress || '';
+      if (peerRaw && !req.headers['x-socket-ip']) {
+        req.headers['x-socket-ip'] = peerRaw.startsWith('::ffff:') ? peerRaw.slice(7) : peerRaw;
+      }
       const parsedUrl = parse(req.url, true);
       const pathname = parsedUrl.pathname || '/';
       // ตรวจจับ Bot/Crawler ที่เข้าเยี่ยมชมหน้าเว็บพอร์ทัลโดยไม่รัน JavaScript (เช่น Googlebot, curl, GPTBot)

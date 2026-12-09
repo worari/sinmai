@@ -14,7 +14,7 @@ import {
   RotateCcw,
   Calculator
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+// xlsx ถูกโหลดแบบ dynamic import เฉพาะตอนกดปุ่มส่งออก Excel เพื่อลดขนาด JS Bundle
 
 const THAI_DIGITS = ['๐', '๑', '๒', '๓', '๔', '๕', '๖', '๗', '๘', '๙'];
 const THAI_MONTHS_SHORT = [
@@ -296,7 +296,8 @@ export default function OfficialLossReports({ currentUser, selectedPolicyYear = 
   // =========================================================================
   // Export Excel (.xlsx)
   // =========================================================================
-  const handleExportReport1Excel = () => {
+  const handleExportReport1Excel = async () => {
+    const XLSX = await import('xlsx');
     const headerRow = [
       'ประเภทกำลังพล',
       ...report1Data.months.map((m) => (useThaiDigits ? m.labelThai : m.labelArabic)),
@@ -326,7 +327,8 @@ export default function OfficialLossReports({ currentUser, selectedPolicyYear = 
     XLSX.writeFile(wb, `สรุปยอดการสูญเสีย_${r1StartDate}_ถึง_${r1EndDate}.xlsx`);
   };
 
-  const handleExportReport2Excel = () => {
+  const handleExportReport2Excel = async () => {
+    const XLSX = await import('xlsx');
     const yrLabel = (y) => (useThaiDigits ? toThaiNum(y) : String(y));
     const headerRow = [
       'ลำดับ',

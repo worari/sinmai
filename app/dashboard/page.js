@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import * as XLSX from 'xlsx';
+// xlsx ถูกโหลดแบบ dynamic import เฉพาะตอนกดปุ่มส่งออก Excel เพื่อลดขนาด JS Bundle หน้าแรก
 import { getSocketClient } from '@/lib/socket-client';
 import { 
   Users, 
@@ -183,7 +183,9 @@ export default function DashboardPage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState(null);
-  const [selectedFiscalYear, setSelectedFiscalYear] = useState('ALL');
+  const [selectedFiscalYear, setSelectedFiscalYear] = useState('LATEST');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [claimsPage, setClaimsPage] = useState(1);
   const [statModalType, setStatModalType] = useState(null); // null | 'cause' | 'personnel'
   const [statModalSearch, setStatModalSearch] = useState('');
@@ -194,12 +196,22 @@ export default function DashboardPage() {
   const [workflowSearch, setWorkflowSearch] = useState('');
   const [workflowPage, setWorkflowPage] = useState(1);
 
-  const selectedFiscalYearRef = useRef('ALL');
+  const selectedFiscalYearRef = useRef('LATEST');
+  const startDateRef = useRef('');
+  const endDateRef = useRef('');
   const workflowPanelRef = useRef(null);
 
   useEffect(() => {
     selectedFiscalYearRef.current = selectedFiscalYear;
   }, [selectedFiscalYear]);
+
+  useEffect(() => {
+    startDateRef.current = startDate;
+  }, [startDate]);
+
+  useEffect(() => {
+    endDateRef.current = endDate;
+  }, [endDate]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -244,13 +256,16 @@ export default function DashboardPage() {
       let u = null;
       try { u = savedUserStr ? JSON.parse(savedUserStr) : null; } catch (e) {}
       if (!u?.id) return;
-      const headers = { 'x-user-id': u.id };
       const fy = selectedFiscalYearRef.current;
-      const targetUrl = fy && fy !== 'ALL'
-        ? `/api/stats?fiscalYear=${encodeURIComponent(fy)}&userId=${encodeURIComponent(u.id)}`
-        : `/api/stats?fiscalYear=ALL&userId=${encodeURIComponent(u.id)}`;
+      const sd = startDateRef.current;
+      const ed = endDateRef.current;
+      const params = new URLSearchParams();
+      if (fy && fy !== 'LATEST') params.set('fiscalYear', String(fy));
+      if (sd) params.set('startDate', sd);
+      if (ed) params.set('endDate', ed);
+      const targetUrl = `/api/stats${params.toString() ? `?${params.toString()}` : ''}`;
       try {
-        const res = await fetch(targetUrl, { cache: 'no-store', credentials: 'include', headers }).then((r) => r.json());
+        const res = await fetch(targetUrl, { cache: 'no-store', credentials: 'include' }).then((r) => r.json());
         if (res.success && res.stats) {
           setStats(res.stats);
         } else if (newStats) {
@@ -299,7 +314,13 @@ export default function DashboardPage() {
     };
   }, []);
 
-  const loadDashboardData = async (user = currentUser, fy = selectedFiscalYear) => {
+  const loadDashboardData = async (
+    user = currentUser,
+    fy = selectedFiscalYear,
+    sd = startDate,
+    ed = endDate,
+    skipClaimsFetch = false
+  ) => {
     try {
       let activeUser = user;
       if (!activeUser && typeof window !== 'undefined') {
@@ -311,19 +332,38 @@ export default function DashboardPage() {
       // หากยังไม่ได้เข้าสู่ระบบ ไม่ต้องยิง /api/stats และ /api/claims เพื่อป้องกัน 401 Unauthorized
       if (!activeUser?.id) return;
 
-      const uidParam = `userId=${encodeURIComponent(activeUser.id)}`;
-      const claimsUrl = `/api/claims?${uidParam}`;
-      const statsUrl = fy
-        ? `/api/stats?fiscalYear=${encodeURIComponent(fy)}&${uidParam}`
-        : `/api/stats?fiscalYear=ALL&${uidParam}`;
-      const headers = { 'x-user-id': activeUser.id };
+      const statsParams = new URLSearchParams();
+      if (fy && fy !== 'LATEST') statsParams.set('fiscalYear', String(fy));
+      if (sd) statsParams.set('startDate', sd);
+      if (ed) statsParams.set('endDate', ed);
+      const statsUrl = `/api/stats${statsParams.toString() ? `?${statsParams.toString()}` : ''}`;
+
+      if (skipClaimsFetch) {
+        const resStats = await fetch(statsUrl, { cache: 'no-store', credentials: 'include' }).then((r) => r.json());
+        if (resStats.success && resStats.stats) {
+          setStats(resStats.stats);
+          if (fy === 'LATEST' && resStats.stats.availableFiscalYears?.length > 0) {
+            const latestYr = String(resStats.stats.activeFiscalYear || resStats.stats.availableFiscalYears[0]);
+            setSelectedFiscalYear(latestYr);
+            selectedFiscalYearRef.current = latestYr;
+          }
+        }
+        return;
+      }
 
       const [resStats, resClaims] = await Promise.all([
-        fetch(statsUrl, { cache: 'no-store', credentials: 'include', headers }).then((r) => r.json()),
-        fetch(claimsUrl, { cache: 'no-store', credentials: 'include', headers }).then((r) => r.json())
+        fetch(statsUrl, { cache: 'no-store', credentials: 'include' }).then((r) => r.json()),
+        fetch('/api/claims', { cache: 'no-store', credentials: 'include' }).then((r) => r.json())
       ]);
 
-      if (resStats.success) setStats(resStats.stats);
+      if (resStats.success && resStats.stats) {
+        setStats(resStats.stats);
+        if (fy === 'LATEST' && resStats.stats.availableFiscalYears?.length > 0) {
+          const latestYr = String(resStats.stats.activeFiscalYear || resStats.stats.availableFiscalYears[0]);
+          setSelectedFiscalYear(latestYr);
+          selectedFiscalYearRef.current = latestYr;
+        }
+      }
       if (resClaims.success) {
         setRecentClaims(resClaims.claims || []);
         setClaimsPage(1);
@@ -336,9 +376,33 @@ export default function DashboardPage() {
 
   const handleFiscalYearChange = (fy) => {
     setSelectedFiscalYear(fy);
+    setStartDate('');
+    setEndDate('');
+    startDateRef.current = '';
+    endDateRef.current = '';
     setWorkflowPage(1);
     setClaimsPage(1);
-    loadDashboardData(currentUser, fy);
+    loadDashboardData(currentUser, fy, '', '', true);
+  };
+
+  const handleDateRangeChange = (nextStart, nextEnd) => {
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    startDateRef.current = nextStart;
+    endDateRef.current = nextEnd;
+    setWorkflowPage(1);
+    setClaimsPage(1);
+    loadDashboardData(currentUser, selectedFiscalYear, nextStart, nextEnd, true);
+  };
+
+  const handleClearDateRange = () => {
+    setStartDate('');
+    setEndDate('');
+    startDateRef.current = '';
+    endDateRef.current = '';
+    setWorkflowPage(1);
+    setClaimsPage(1);
+    loadDashboardData(currentUser, selectedFiscalYear, '', '', true);
   };
 
   const handleSelectWorkflowCard = (stageKey) => {
@@ -361,15 +425,38 @@ export default function DashboardPage() {
   };
 
   const availableYears = stats?.availableFiscalYears || [2570, 2569, 2568, 2567];
+  const effectiveFiscalYear = selectedFiscalYear === 'LATEST'
+    ? (stats?.activeFiscalYear || availableYears[0])
+    : Number(selectedFiscalYear);
+  const isDateRangeActive = Boolean(startDate || endDate);
+  const activePeriodLabel = isDateRangeActive
+    ? `ช่วงวันที่ ${startDate ? formatThaiDate(startDate, true) : '...'} - ${endDate ? formatThaiDate(endDate, true) : '...'}`
+    : `ปีงบประมาณ ${effectiveFiscalYear}`;
+  const activePeriodFileTag = isDateRangeActive
+    ? `ช่วงวันที่_${startDate || 'start'}_ถึง_${endDate || 'end'}`
+    : `ปีงบ_${effectiveFiscalYear}`;
 
-  // กรองรายการคำร้องตามปีงบประมาณที่เลือก และไม่นับ DRAFT (ตรงตามเงื่อนไขการคำนวณของ getStatistics)
+  // กรองรายการคำร้องตามช่วงวันที่ (หากระบุ) หรือตามปีงบประมาณล่าสุดที่เลือก และไม่นับ DRAFT
   const fiscalScopedClaims = useMemo(() => {
     return recentClaims.filter((c) => {
       if (c.status === 'DRAFT') return false;
-      if (selectedFiscalYear === 'ALL') return true;
-      return getFiscalYear(c.reportDate || c.createdAt) === Number(selectedFiscalYear);
+      if (startDate || endDate) {
+        const raw = c.reportDate || c.createdAt;
+        if (!raw) return false;
+        const dk = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)
+          ? raw.slice(0, 10)
+          : (() => {
+              const d = new Date(raw);
+              return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+            })();
+        if (!dk) return false;
+        if (startDate && dk < startDate) return false;
+        if (endDate && dk > endDate) return false;
+        return true;
+      }
+      return getFiscalYear(c.reportDate || c.createdAt) === Number(effectiveFiscalYear);
     });
-  }, [recentClaims, selectedFiscalYear]);
+  }, [recentClaims, effectiveFiscalYear, startDate, endDate]);
 
   // ข้อมูล Workflow Stage ที่ถูกคลิกเลือก
   const activeWorkflowStage = useMemo(
@@ -429,9 +516,10 @@ export default function DashboardPage() {
     );
   }, [filteredWorkflowClaims]);
 
-  const handleExportWorkflowExcel = () => {
+  const handleExportWorkflowExcel = async () => {
     if (!activeWorkflowStage || filteredWorkflowClaims.length === 0) return;
     try {
+      const XLSX = await import('xlsx');
       const headers = [
         'ลำดับ',
         'เลขที่คำร้อง',
@@ -478,7 +566,7 @@ export default function DashboardPage() {
         { wch: 34 }
       ];
       XLSX.utils.book_append_sheet(wb, ws, 'รายการตาม Workflow');
-      const fyTag = selectedFiscalYear === 'ALL' ? 'ทุกปีงบประมาณ' : `ปีงบ_${selectedFiscalYear}`;
+      const fyTag = activePeriodFileTag;
       XLSX.writeFile(wb, `รายการคำร้อง_${activeWorkflowStage.title.replace(/[\\/:*?"<>|\s]+/g, '_')}_${fyTag}.xlsx`);
     } catch (err) {
       console.error('Export workflow Excel error:', err);
@@ -658,7 +746,7 @@ export default function DashboardPage() {
         borderRadius: '10px',
         border: '1px solid var(--border-glass)'
       }}>
-        {/* Fiscal Year Filter Dropdown */}
+        {/* Fiscal Year & Custom Date Range Filter Bar */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--gold-light)', fontSize: '13.5px', fontWeight: 600 }}>
             <Filter size={16} color="var(--gold-primary)" />
@@ -667,20 +755,53 @@ export default function DashboardPage() {
 
           <select 
             className="form-select"
-            value={selectedFiscalYear}
+            value={selectedFiscalYear === 'LATEST' ? String(effectiveFiscalYear || '') : selectedFiscalYear}
             onChange={(e) => handleFiscalYearChange(e.target.value)}
-            style={{ minWidth: '220px', padding: '6px 14px', fontSize: '13px', background: 'rgba(4, 20, 23, 0.95)', borderColor: 'var(--border-subtle)', color: '#fff' }}
+            style={{ minWidth: '220px', padding: '6px 14px', fontSize: '13px', background: 'rgba(4, 20, 23, 0.95)', borderColor: isDateRangeActive ? 'var(--border-glass)' : 'var(--gold-primary)', color: '#fff' }}
           >
-            <option value="ALL">🌐 ทุกปีงบประมาณ (ข้อมูลสะสมทั้งหมด)</option>
             {availableYears.map((yr) => (
-              <option key={yr} value={yr}>
+              <option key={yr} value={String(yr)}>
                 ปีงบประมาณ {yr} (1 ต.ค. {yr - 1} - 30 ก.ย. {yr})
               </option>
             ))}
           </select>
 
-          <span className="badge badge-amber" style={{ fontSize: '11px' }}>
-            {selectedFiscalYear === 'ALL' ? 'สะสมทุกปีงบประมาณ' : `ปีงบประมาณ ${selectedFiscalYear}`}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>ตั้งแต่วันที่:</span>
+            <input
+              type="date"
+              className="form-input"
+              value={startDate}
+              onChange={(e) => handleDateRangeChange(e.target.value, endDate)}
+              style={{ width: 'auto', minWidth: '145px', padding: '5px 10px', fontSize: '12.5px', background: 'rgba(4, 20, 23, 0.95)', borderColor: startDate ? 'var(--cyan-accent)' : 'var(--border-subtle)', color: '#fff' }}
+            />
+            <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>ถึงวันที่:</span>
+            <input
+              type="date"
+              className="form-input"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => handleDateRangeChange(startDate, e.target.value)}
+              style={{ width: 'auto', minWidth: '145px', padding: '5px 10px', fontSize: '12.5px', background: 'rgba(4, 20, 23, 0.95)', borderColor: endDate ? 'var(--cyan-accent)' : 'var(--border-subtle)', color: '#fff' }}
+            />
+            {isDateRangeActive && (
+              <button
+                type="button"
+                onClick={handleClearDateRange}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '5px 10px', fontSize: '12px', color: '#fca5a5', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                title="ล้างช่วงวันที่และกลับไปแสดงยอดปีงบประมาณ"
+              >
+                <X size={13} />
+                <span>ล้างช่วงวันที่</span>
+              </button>
+            )}
+          </div>
+
+          <span className={`badge ${isDateRangeActive ? 'badge-cyan' : 'badge-amber'}`} style={{ fontSize: '11px' }}>
+            {isDateRangeActive
+              ? `ช่วงวันที่ ${startDate ? formatThaiDate(startDate, true) : '...'} - ${endDate ? formatThaiDate(endDate, true) : '...'}`
+              : `ปีงบประมาณ ${effectiveFiscalYear}`}
           </span>
         </div>
 
@@ -879,7 +1000,7 @@ export default function DashboardPage() {
               <span>สรุปสถานะกระบวนการคำร้องตาม Workflow (Workflow Lifecycle Statuses)</span>
             </h2>
             <p style={{ fontSize: '13px', color: 'var(--text-dim)', marginTop: '3px', margin: '3px 0 0' }}>
-              คลิกที่การ์ดสถานะแต่ละขั้นตอนเพื่อดูรายละเอียดรายการคำร้องทั้งหมดในกลุ่มนั้นทันที ({selectedFiscalYear === 'ALL' ? 'ข้อมูลสะสมทุกปีงบประมาณ' : `ปีงบประมาณ ${selectedFiscalYear}`})
+              คลิกที่การ์ดสถานะแต่ละขั้นตอนเพื่อดูรายละเอียดรายการคำร้องทั้งหมดในกลุ่มนั้นทันที ({activePeriodLabel})
             </p>
           </div>
 
@@ -1050,7 +1171,7 @@ export default function DashboardPage() {
                 </div>
                 <div style={{ fontSize: '12.5px', color: 'var(--text-dim)', marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                   <span>
-                    ห้วงเวลา: <strong style={{ color: '#e2e8f0' }}>{selectedFiscalYear === 'ALL' ? 'ทุกปีงบประมาณ (สะสมทั้งหมด)' : `ปีงบประมาณ ${selectedFiscalYear}`}</strong>
+                    ห้วงเวลา: <strong style={{ color: '#e2e8f0' }}>{activePeriodLabel}</strong>
                   </span>
                   <span>
                     • วงเงินสินไหมรวมในรายการนี้: <strong style={{ color: 'var(--gold-light)' }}>{workflowTotalAmount.toLocaleString('th-TH')} บาท</strong>
@@ -1518,7 +1639,7 @@ export default function DashboardPage() {
               </span>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--text-dim)', marginTop: '4px', margin: '4px 0 0' }}>
-              {selectedFiscalYear === 'ALL' ? 'ทุกปีงบประมาณ' : `ปีงบประมาณ ${selectedFiscalYear}`} • ติดตามสถานะความคืบหน้ารายเรื่องตามขั้นตอน Workflows 5 ระดับ • แสดงหน้าละ {CLAIMS_PER_PAGE} แถว
+              {activePeriodLabel} • ติดตามสถานะความคืบหน้ารายเรื่องตามขั้นตอน Workflows 5 ระดับ • แสดงหน้าละ {CLAIMS_PER_PAGE} แถว
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1706,7 +1827,7 @@ export default function DashboardPage() {
                     {statModalType === 'cause' ? 'รายละเอียดสถิติตามสาเหตุการสูญเสียทั้งหมด' : 'รายละเอียดสถิติตามประเภทกำลังพลทั้งหมด'}
                   </h3>
                   <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '2px' }}>
-                    {selectedFiscalYear === 'ALL' ? 'ข้อมูลสะสมทุกปีงบประมาณ' : `ปีงบประมาณ ${selectedFiscalYear}`} • ทั้งหมด {modalEntries.length} รายการ (จาก {stats?.totalClaims ?? 0} เรื่อง)
+                    {activePeriodLabel} • ทั้งหมด {modalEntries.length} รายการ (จาก {stats?.totalClaims ?? 0} เรื่อง)
                   </div>
                 </div>
               </div>

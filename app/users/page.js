@@ -40,7 +40,8 @@ import {
   Sparkles,
   Activity
 } from 'lucide-react';
-import { MILITARY_RANKS, MILITARY_UNITS, validateCitizenId, formatThaiDate, validatePhoneNumber, validateEmail, validateName, formatPhoneNumber } from '@/lib/thai-utils';
+import { MILITARY_RANKS, validateCitizenId, formatThaiDate, validatePhoneNumber, validateEmail, validateName, formatPhoneNumber } from '@/lib/thai-utils';
+import { INITIAL_MILITARY_UNITS as MILITARY_UNITS } from '@/lib/military-units';
 import { USER_ROLES, USER_STATUS } from '@/lib/constants';
 import { getSocketClient } from '@/lib/socket-client';
 import UnitAutocomplete from '@/components/UnitAutocomplete';

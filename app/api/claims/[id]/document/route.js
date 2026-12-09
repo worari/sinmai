@@ -3,6 +3,9 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { validateAttachmentFile } from '@/lib/thai-utils';
 import { requireAuth } from '@/lib/api-auth';
+import { getSafeStreamMime } from '@/lib/security';
+
+export const dynamic = 'force-dynamic';
 
 function parseDataUriToBuffer(dataUri) {
   if (!dataUri || typeof dataUri !== 'string' || !dataUri.startsWith('data:')) return null;
@@ -68,18 +71,20 @@ export async function GET(request, { params }) {
 
       const safeFileName = (targetDoc.fileName || `document_${docIndexParam}.pdf`).replace(/[\r\n"]/g, '');
       const encodedName = encodeURIComponent(safeFileName);
-      const disposition = isDownload
+      const safeStream = getSafeStreamMime(parsed.mimeType, safeFileName);
+      const disposition = isDownload || !safeStream.allowInline
         ? `attachment; filename="document_${docIndexParam}"; filename*=UTF-8''${encodedName}`
         : `inline; filename="document_${docIndexParam}"; filename*=UTF-8''${encodedName}`;
 
       return new NextResponse(parsed.buffer, {
         status: 200,
         headers: {
-          'Content-Type': parsed.mimeType,
+          'Content-Type': safeStream.mimeType,
           'Content-Disposition': disposition,
           'Content-Length': String(parsed.buffer.length),
           'Cache-Control': 'private, max-age=300',
-          'X-Content-Type-Options': 'nosniff'
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox"
         }
       });
     }
@@ -106,14 +111,40 @@ export async function PATCH(request, { params }) {
     const user = auth.user;
 
     const { id } = params;
-    const { docIndex, status, comment } = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json({ success: false, message: 'ข้อมูลคำขอไม่ถูกต้อง' }, { status: 400 });
+    }
+
+    const { docIndex, docIndices, verifyAll, status, comment } = body;
+
+    // โหมด Batch: ตรวจเอกสารหลายรายการ/ทั้งหมดใน 1 Request แทนการยิง 12 PATCH เรียงกัน
+    if (verifyAll || Array.isArray(docIndices)) {
+      const updatedClaim = db.verifyDocumentsBatch(id, {
+        docIndices: Array.isArray(docIndices) ? docIndices : null,
+        status: status || 'VERIFIED',
+        comment: comment || 'ตรวจสอบความถูกต้องเรียบร้อยแล้ว (Batch Verify)',
+        user
+      });
+      await db.persistClaimFast(updatedClaim);
+      return NextResponse.json(
+        {
+          success: true,
+          claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
 
     const updatedClaim = db.updateDocumentStatus(id, docIndex, status, comment, user);
-    await db.flush();
-    return NextResponse.json({
-      success: true,
-      claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
-    });
+    await db.persistClaimFast(updatedClaim);
+    return NextResponse.json(
+      {
+        success: true,
+        claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
@@ -127,11 +158,15 @@ export async function POST(request, { params }) {
     const user = auth.user;
 
     const { id } = params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json({ success: false, message: 'ข้อมูลคำขอไม่ถูกต้อง' }, { status: 400 });
+    }
     const { docIndex, fileName, fileUrl, fileData, fileSize } = body;
 
-    // ตรวจสอบความปลอดภัยของไฟล์แนบ (ป้องกัน .exe, .sh, .html, .svg และจำกัดไม่เกิน 10MB)
-    const val = validateAttachmentFile({ name: fileName, size: fileSize });
+    // ตรวจสอบขนาดจริงของ fileData (ป้องกันการปลอม fileSize)
+    const actualSize = fileData ? Math.ceil(String(fileData).length * 0.75) : Number(fileSize || 0);
+    const val = validateAttachmentFile({ name: fileName, size: Math.max(Number(fileSize || 0), actualSize) });
     if (!val.valid) {
       return NextResponse.json({ success: false, message: val.error }, { status: 400 });
     }
@@ -140,15 +175,18 @@ export async function POST(request, { params }) {
       fileName,
       fileUrl: fileUrl || `/uploads/${fileName}`,
       fileData,
-      fileSize
+      fileSize: fileSize || actualSize
     }, user);
-    await db.flush();
+    await db.persistClaimFast(updatedClaim);
 
-    return NextResponse.json({
-      success: true,
-      message: `แนบไฟล์เอกสารลำดับที่ ${docIndex} เรียบร้อยแล้ว`,
-      claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: `แนบไฟล์เอกสารลำดับที่ ${docIndex} เรียบร้อยแล้ว`,
+        claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 400 });
   }
@@ -170,12 +208,15 @@ export async function DELETE(request, { params }) {
     }
 
     const updatedClaim = db.removeClaimDocument(id, docIndex, user);
-    await db.flush();
-    return NextResponse.json({
-      success: true,
-      message: `ลบไฟล์แนบเอกสารลำดับที่ ${docIndex} เรียบร้อยแล้ว`,
-      claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
-    });
+    await db.persistClaimFast(updatedClaim);
+    return NextResponse.json(
+      {
+        success: true,
+        message: `ลบไฟล์แนบเอกสารลำดับที่ ${docIndex} เรียบร้อยแล้ว`,
+        claim: { ...db.toClaimSummary(updatedClaim), timeline: updatedClaim.timeline || [] }
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 400 });
   }

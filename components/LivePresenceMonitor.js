@@ -24,7 +24,8 @@ import {
   ChevronRight,
   ExternalLink,
   BarChart3,
-  Calendar
+  Calendar,
+  Cpu
 } from 'lucide-react';
 import { getSocketClient } from '@/lib/socket-client';
 
@@ -41,6 +42,47 @@ export function getOrCreatePresenceSessionId() {
     return sid;
   } catch {
     return 'ps-' + Math.random().toString(36).slice(2, 10);
+  }
+}
+
+// สร้างรหัสประจำเครื่อง (Device Hardware ID) แบบถาวรสำหรับระบุตัวตนอุปกรณ์เมื่อเบราว์เซอร์/เราเตอร์ไม่ส่ง Hardware MAC ข้ามเครือข่าย
+export function getOrCreateDeviceFingerprint() {
+  if (typeof window === 'undefined') return '';
+  try {
+    let existing = localStorage.getItem('rta_device_id');
+    if (existing && /^DEV-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(existing)) {
+      return existing;
+    }
+    const nav = window.navigator || {};
+    const scr = window.screen || {};
+    const tz = Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
+    const rawSig = [
+      nav.platform || '',
+      nav.hardwareConcurrency || '',
+      nav.deviceMemory || '',
+      scr.width || '',
+      scr.height || '',
+      scr.colorDepth || '',
+      nav.language || '',
+      nav.maxTouchPoints || 0,
+      tz,
+      Math.random().toString(36).slice(2, 6)
+    ].join('|');
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < rawSig.length; i++) {
+      const ch = rawSig.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= ch + i;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    const hex = (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).toUpperCase();
+    const id = `DEV-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+    localStorage.setItem('rta_device_id', id);
+    return id;
+  } catch {
+    return '';
   }
 }
 
@@ -687,6 +729,26 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
             <Wifi size={13} />
             <span>IP: {selfInfo.ip}</span>
           </span>
+          {(selfInfo.macAddress || selfInfo.deviceId) && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                color: selfInfo.macAddress ? '#6ee7b7' : '#c4b5fd',
+                fontFamily: 'monospace',
+                fontSize: '11.5px'
+              }}
+              title={
+                selfInfo.macAddress
+                  ? 'Hardware MAC Address จากตาราง LAN ARP ของเซิร์ฟเวอร์'
+                  : 'รหัสประจำอุปกรณ์ (Device ID) — เว็บเบราว์เซอร์และเครือข่าย WAN/4G/5G ไม่อนุญาตให้อ่าน Hardware MAC โดยตรง'
+              }
+            >
+              <Cpu size={13} />
+              <span>{selfInfo.macAddress ? `MAC: ${selfInfo.macAddress}` : `MAC/ID: ${selfInfo.deviceId}`}</span>
+            </span>
+          )}
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fde68a' }}>
             <span style={{ fontSize: '15px', lineHeight: 1 }}>{selfInfo.flag || '🌐'}</span>
             <span>
@@ -860,7 +922,8 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
                   <th>หน่วยสังกัด ณ ปัจจุบัน</th>
                   <th>หน้าที่กำลังใช้งาน</th>
                   <th>อุปกรณ์</th>
-                  <th>IP Address</th>
+                  <th>IP Address (จริง)</th>
+                  <th>MAC / รหัสอุปกรณ์</th>
                   <th>ประเทศ / สถานที่ (Location)</th>
                   <th>อัปเดตล่าสุด</th>
                 </tr>
@@ -868,7 +931,7 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
               <tbody>
                 {paginatedUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '20px', color: 'var(--text-dim)' }}>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '20px', color: 'var(--text-dim)' }}>
                       กำลังเชื่อมต่อข้อมูลผู้ใช้งานออนไลน์...
                     </td>
                   </tr>
@@ -921,7 +984,36 @@ function PresencePanelContent({ data, loading, onRefresh, compact = false }) {
                           <span>{item.device}</span>
                         </span>
                       </td>
-                      <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>{item.ip}</td>
+                      <td style={{ fontFamily: 'monospace', color: '#7dd3fc' }}>
+                        <div>{item.ip}</div>
+                        {item.ip && !item.ip.includes('xxx') && item.ip !== '127.0.0.1' && (
+                          <div style={{ fontSize: '10px', color: '#34d399', fontFamily: 'inherit' }}>Real IP</div>
+                        )}
+                      </td>
+                      <td style={{ fontFamily: 'monospace', fontSize: '11.5px' }}>
+                        {item.macAddress ? (
+                          <div>
+                            <span style={{
+                              color: '#6ee7b7',
+                              background: 'rgba(16, 185, 129, 0.14)',
+                              border: '1px solid rgba(16, 185, 129, 0.35)',
+                              padding: '2px 6px',
+                              borderRadius: '5px',
+                              fontWeight: 600
+                            }}>
+                              {item.macAddress}
+                            </span>
+                            <div style={{ fontSize: '10px', color: '#34d399', fontFamily: 'inherit', marginTop: '2px' }}>LAN MAC (ARP)</div>
+                          </div>
+                        ) : item.deviceId ? (
+                          <div title="เบราว์เซอร์และเครือข่าย WAN/อินเทอร์เน็ตไม่อนุญาตให้อ่าน Hardware MAC โดยตรง จึงแสดงรหัสประจำอุปกรณ์ (Device ID)">
+                            <span style={{ color: '#c4b5fd' }}>{item.deviceId}</span>
+                            <div style={{ fontSize: '10px', color: 'var(--text-dim)', fontFamily: 'inherit', marginTop: '2px' }}>Device ID (Browser)</div>
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--text-dim)' }}>-</span>
+                        )}
+                      </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '16px', lineHeight: 1 }} title={item.countryName || ''}>
@@ -1131,12 +1223,13 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
     setLoading(true);
     try {
       const sid = getOrCreatePresenceSessionId();
+      const did = getOrCreateDeviceFingerprint();
       const currentPath = typeof window !== 'undefined' ? window.location.pathname : '/';
       const res = await fetch('/api/presence', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: sid, path: currentPath, action: 'ping' })
+        body: JSON.stringify({ sessionId: sid, deviceId: did, path: currentPath, action: 'ping' })
       });
       const json = await res.json();
       if (json?.success) {
@@ -1150,9 +1243,11 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
   }, []);
 
   useEffect(() => {
-    fetchSnapshot();
+    // รับข้อมูลจาก Heartbeat กลางใน AppShell และ Socket.io โดยไม่สร้าง setInterval ซ้ำซ้อน
+    if (variant === 'full') {
+      fetchSnapshot();
+    }
 
-    const interval = setInterval(fetchSnapshot, 25000);
     const handlePresenceEvent = (e) => {
       if (e?.detail?.summary) {
         setData(e.detail);
@@ -1171,11 +1266,17 @@ export default function LivePresenceMonitor({ variant = 'portal' }) {
     }
 
     return () => {
-      clearInterval(interval);
       window.removeEventListener('rta_presence_snapshot', handlePresenceEvent);
       if (socket) socket.off('presence_updated', onPresenceUpdated);
     };
-  }, [fetchSnapshot]);
+  }, [fetchSnapshot, variant]);
+
+  // โหลดรายละเอียด Snapshot เต็มเฉพาะเมื่อเปิด Popup Modal เท่านั้น
+  useEffect(() => {
+    if (modalOpen) {
+      fetchSnapshot();
+    }
+  }, [modalOpen, fetchSnapshot]);
 
   // ปิดหน้าต่าง Popup เมื่อกดปุ่ม ESC
   useEffect(() => {

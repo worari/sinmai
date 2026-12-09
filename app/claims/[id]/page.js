@@ -621,24 +621,30 @@ export default function ClaimDetailPage({ params }) {
     }
   };
 
-  // ตรวจสอบเอกสารครบทุกข้อ (Batch Verify for Insurance / KSP)
+  // ตรวจสอบเอกสารครบทุกข้อ (Batch Verify — 1 Request แทน 12 Sequential Requests)
   const handleVerifyAllDocs = async () => {
     if (!confirm('ยืนยันการบันทึกว่าตรวจสอบเอกสารหลักฐานทั้ง 12 รายการ ถูกต้องครบถ้วนสมบูรณ์แล้ว?')) return;
     setActionLoading(true);
     try {
-      for (const docDef of REQUIRED_DOCUMENTS) {
-        await fetch(`/api/claims/${id}/document`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: currentUser?.id,
-            docIndex: docDef.index,
-            status: 'VERIFIED',
-            comment: 'เอกสารผ่านการตรวจสอบความถูกต้องเรียบร้อยแล้ว'
-          })
-        });
+      const res = await fetch(`/api/claims/${id}/document`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          verifyAll: true,
+          status: 'VERIFIED',
+          comment: 'เอกสารผ่านการตรวจสอบความถูกต้องเรียบร้อยแล้ว'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'ไม่สามารถบันทึกผลการตรวจสอบเอกสารได้');
       }
-      await loadClaim(currentUser);
+      if (data.claim) {
+        setClaim(data.claim);
+      } else {
+        await loadClaim(currentUser);
+      }
       setNoticeMsg('บันทึกผลการตรวจสอบเอกสารทุกรายการครบถ้วนเรียบร้อยแล้ว');
 
       // แจ้งเตือน Popup Modal รับทราบตรวจครบ 12 รายการ
@@ -756,8 +762,11 @@ export default function ClaimDetailPage({ params }) {
       ? `บ.ประกันภัย โอนเงินสินไหมรวม ${totalTransferred.toLocaleString('th-TH')} บาท ให้ทายาทจำนวน ${activeItems.length} คน (${activeItems.map((it, idx) => `${idx + 1}. ${it.recipientName} ${Number(it.amount).toLocaleString('th-TH')} บ.`).join(' | ')}) วันที่ ${formatThaiDate(transferDate)} เรียบร้อยแล้ว`
       : `บ.ประกันภัย โอนเงินสินไหม ${totalTransferred.toLocaleString('th-TH')} บาท เข้าบัญชี ${primary.recipientName} ธนาคาร ${primary.bank} เลขที่ ${primary.bankAccount} วันที่ ${formatThaiDate(transferDate)} เรียบร้อยแล้ว (เลขอ้างอิง: ${primary.transferRef})`;
 
+    const parsedPaidDate = new Date(`${transferDate}T${transferTime || '10:00'}:00`);
+    const safePaidAt = isNaN(parsedPaidDate.getTime()) ? new Date().toISOString() : parsedPaidDate.toISOString();
+
     await handleWorkflowAction('PAID', remark, {
-      paidAt: new Date(`${transferDate}T${transferTime || '10:00'}:00`).toISOString(),
+      paidAt: safePaidAt,
       compensationAmount: totalTransferred,
       paymentDetails
     });
@@ -859,7 +868,7 @@ export default function ClaimDetailPage({ params }) {
       case 'UNDER_REVIEW':
         return {
           step: 2,
-          name: 'ขั้นที่ 2: กสพ. กำลังตรวจเอกสาร 10 รายการ',
+          name: 'ขั้นที่ 2: กสพ. กำลังตรวจเอกสาร 12 รายการ',
           desc: 'กสพ.ฯ อยู่ระหว่างตรวจความถูกต้องของเอกสารหลักฐาน และพิจารณาเสนอ จก.กพ.ทบ.',
           activeRole: 'KSP_OFFICER',
           activeRoleLabel: 'กพ.ทบ. (กสพ.ฯ)'
@@ -1714,13 +1723,13 @@ export default function ClaimDetailPage({ params }) {
         </div>
       )}
 
-      {/* Section: เอกสารหลักฐานประกอบ 10 รายการ พร้อมปุ่มพรีวิวและปุ่มตรวจเอกสารสำหรับ กสพ.กพ.ทบ. และ บ.ประกันภัย */}
+      {/* Section: เอกสารหลักฐานประกอบ 12 รายการ พร้อมปุ่มพรีวิวและปุ่มตรวจเอกสารสำหรับ กสพ.กพ.ทบ. และ บ.ประกันภัย */}
       <div className="glass-panel" style={{ padding: '24px', marginBottom: '24px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
           <div>
             <h2 style={{ fontSize: '17px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <FileSpreadsheet size={18} color="var(--gold-primary)" />
-              <span>รายการเอกสารหลักฐานประกอบ 10 รายการ</span>
+              <span>รายการเอกสารหลักฐานประกอบ 12 รายการ</span>
               {currentUser?.role === 'KSP_OFFICER' && (
                 <span className="badge badge-blue" style={{ fontSize: '11.5px' }}>
                   กพ.ทบ. (กสพ.ฯ) ตรวจสอบเอกสาร
@@ -2180,7 +2189,7 @@ export default function ClaimDetailPage({ params }) {
                   </span>
                 ) : claim.status === 'APPROVED' || claim.status === 'INSURANCE_PROCESSING' || claim.status === 'PAID' || claim.status === 'SK_NOTIFIED' ? (
                   <span className="badge badge-emerald" style={{ padding: '6px 12px', fontSize: '12px' }}>
-                    <CheckCircle2 size={14} /> ✓ เสนอเรื่องและผ่านการอนุมัติแล้ว
+                    <CheckCircle2 size={14} /> ✓ เสนอเรื่องนำเรียน จก.กพ.ทบ. อนุมัติ
                   </span>
                 ) : (
                   <button 
@@ -2262,7 +2271,7 @@ export default function ClaimDetailPage({ params }) {
                     <button 
                       className="btn btn-secondary"
                       disabled={true}
-                      title="ปุ่มถูก Hold ไว้: ต้องรอให้ กสพ.กพ.ทบ. ตรวจสอบเอกสาร 10 รายการครบถ้วนและเสนอเรื่องขึ้นมาก่อน"
+                      title="ปุ่มถูก Hold ไว้: ต้องรอให้ กสพ.กพ.ทบ. ตรวจสอบเอกสาร 12 รายการครบถ้วนและเสนอเรื่องขึ้นมาก่อน"
                       style={{ opacity: 0.45, cursor: 'not-allowed' }}
                     >
                       <CheckCircle2 size={16} /> อนุมัติการขอรับสิทธิเงินสินไหม (จก.กพ.ทบ.)

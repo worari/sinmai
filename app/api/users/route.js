@@ -61,6 +61,14 @@ export async function POST(request) {
       return NextResponse.json({ success: false, message: 'รูปแบบอีเมลไม่ถูกต้อง ต้องมีเครื่องหมาย @ และชื่อโดเมน' }, { status: 400 });
     }
 
+    const pwd = String(password || '');
+    if (pwd.length < 8 || !/[a-zA-Z]/.test(pwd) || !/[0-9]/.test(pwd)) {
+      return NextResponse.json(
+        { success: false, message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร และประกอบด้วยตัวอักษรภาษาอังกฤษและตัวเลข' },
+        { status: 400 }
+      );
+    }
+
     const newUser = db.createUser({
       citizenId,
       rank: rank || 'ร.อ.',
