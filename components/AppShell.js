@@ -71,7 +71,7 @@ export default function AppShell({ children }) {
       const savedUser = localStorage.getItem('rta_user');
       if (!savedUser) {
         const currentPath = typeof window !== 'undefined' ? window.location.pathname : pathname;
-        const publicRoutes = ['/', '/login', '/register', '/reset-password', '/track'];
+        const publicRoutes = ['/', '/login', '/register', '/reset-password', '/track', '/beneficiary-form', '/death-claim-form'];
         if (!publicRoutes.includes(currentPath)) {
           router.replace('/login?redirect=' + encodeURIComponent(currentPath));
         }
@@ -218,13 +218,15 @@ export default function AppShell({ children }) {
     pathname === '/login' || 
     pathname === '/register' || 
     pathname === '/reset-password' ||
-    pathname === '/track';
+    pathname === '/track' ||
+    pathname === '/beneficiary-form' ||
+    pathname === '/death-claim-form';
 
   const isLoggedIn = Boolean(currentUser);
   const isAdmin = currentUser?.role === 'ADMIN';
 
   // เส้นทางที่อนุญาตให้เข้าถึงได้แม้ยังไม่ผ่านแบบทดสอบความรู้ (รวมหน้าคลังความรู้และคู่มือเพื่อศึกษาเตรียมสอบ)
-  const knowledgeAllowedRoutes = ['/', '/login', '/register', '/reset-password', '/track', '/knowledge', '/knowledge/exam', '/knowledge/admin', '/manuals'];
+  const knowledgeAllowedRoutes = ['/', '/login', '/register', '/reset-password', '/track', '/beneficiary-form', '/death-claim-form', '/knowledge', '/knowledge/exam', '/knowledge/admin', '/manuals'];
   // ผู้ดูแลระบบ (ADMIN) ยกเว้นไม่ต้องทำแบบทดสอบความรู้, เมื่อปิดห้วงการทดสอบทุกคนใช้งานได้ตามปกติ, และเมื่อเปิดห้วงผู้ใช้ที่สอบผ่านแล้วเข้าใช้งานได้ทันที
   const isExamPeriodActive = knowledgeStatus?.isExamPeriodActive === true;
   const hasPassedKnowledge = Boolean(

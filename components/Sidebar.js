@@ -21,6 +21,8 @@ import {
   UserCheck,
   GitFork,
   CheckCircle2,
+  FileSignature,
+  FileCheck2,
   X
 } from 'lucide-react';
 import { triggerStatusPopup } from '@/components/StatusModal';
@@ -100,6 +102,20 @@ export default function Sidebar({ isOpen, setIsOpen, currentUser: propUser, isMo
       icon: PlusCircle, 
       allowedRoles: ['UNIT_OFFICER', 'ADMIN'],
       desc: 'สำหรับหน่วยรายงานสูญเสีย'
+    },
+    {
+      label: 'จัดทำหนังสือแสดงเจตนา',
+      href: '/beneficiary-form',
+      icon: FileSignature,
+      badge: 'พิมพ์ A4',
+      desc: 'กรอกแบบฟอร์มและพิมพ์เอกสาร A4'
+    },
+    {
+      label: 'หนังสือเรียกร้องสินไหม (ปช.11)',
+      href: '/death-claim-form',
+      icon: FileCheck2,
+      badge: 'ปช.11',
+      desc: 'กรอกแบบฟอร์ม ปช.11 และพิมพ์ A4'
     },
     { 
       label: 'รายการคำร้อง', 
