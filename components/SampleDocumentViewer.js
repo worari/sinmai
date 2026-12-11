@@ -1154,7 +1154,7 @@ export default function SampleDocumentViewer({
                   <div style={{ height: '36px', borderBottom: '1px dashed #64748b', marginBottom: '6px' }}></div>
                   <div style={{ fontSize: '14px', fontWeight: 800 }}>
                     {isApprovalOrder 
-                      ? (doc.approverName || claim?.approvalDocument?.approverName || 'พลโท ชัยพฤกษ์ ด้วงประภัสสร')
+                      ? (doc.approverName || claim?.approvalDocument?.approverName || 'พล.ท. ธนิศร์ ยูสานนท์')
                       : 'พลตรี สุรเชษฐ์ นิมมานกุล'}
                   </div>
                   <div style={{ fontSize: '12px', color: '#475569' }}>
@@ -1185,7 +1185,7 @@ export default function SampleDocumentViewer({
                 <div style={{ fontWeight: 800, fontSize: '12px' }}>
                   {isApprovalOrder ? '✓ อนุมัติส่ง บ.ประกันภัย' : '✓ สำเนาถูกต้อง'}
                 </div>
-                <div>(ลงชื่อ) <strong>{isApprovalOrder ? (doc.approverName || claim?.approvalDocument?.approverName || 'พล.ท. ชัยพฤกษ์ ด้วงประภัสสร') : 'ร.อ. สมหมาย กล้าหาญ'}</strong></div>
+                <div>(ลงชื่อ) <strong>{isApprovalOrder ? (doc.approverName || claim?.approvalDocument?.approverName || 'พล.ท. ธนิศร์ ยูสานนท์') : 'ร.อ. สมหมาย กล้าหาญ'}</strong></div>
                 <div>{isApprovalOrder ? 'เจ้ากรมกำลังพลทหารบก' : 'นายทหารธุรการและกำลังพล พล.ร.๙'}</div>
                 <div>{formatThaiDate(doc.approvedDate || claim?.approvalDocument?.approvedDate || new Date())}</div>
               </div>

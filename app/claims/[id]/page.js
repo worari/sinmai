@@ -320,7 +320,7 @@ export default function ClaimDetailPage({ params }) {
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const [approvalOrderNo, setApprovalOrderNo] = useState('');
   const [approvalDate, setApprovalDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [approvalApproverName, setApprovalApproverName] = useState('พล.ท. ชัยพฤกษ์ ด้วงประภัสสร');
+  const [approvalApproverName, setApprovalApproverName] = useState('พล.ท. ธนิศร์ ยูสานนท์');
   const [approvalApproverTitle, setApprovalApproverTitle] = useState('เจ้ากรมกำลังพลทหารบก (จก.กพ.ทบ.)');
   const [approvalDocName, setApprovalDocName] = useState('');
   const [approvalDocData, setApprovalDocData] = useState(null);
@@ -336,7 +336,7 @@ export default function ClaimDetailPage({ params }) {
     if (currentUser?.name && currentUser.role === 'COMMANDER') {
       setApprovalApproverName(currentUser.name);
     } else {
-      setApprovalApproverName('พล.ท. ชัยพฤกษ์ ด้วงประภัสสร');
+      setApprovalApproverName('พล.ท. ธนิศร์ ยูสานนท์');
     }
     setApprovalApproverTitle('เจ้ากรมกำลังพลทหารบก (จก.กพ.ทบ.)');
     setApprovalDocName(claim?.approvalDocument?.fileName || `คำสั่งอนุมัติสิทธิเงินสินไหม_${claim?.trackingCode ? claim.trackingCode.replace('/', '_') : 'official'}.pdf`);
@@ -396,7 +396,7 @@ export default function ClaimDetailPage({ params }) {
     const approvalDocObj = {
       docNumber: approvalOrderNo.trim(),
       approvedDate: approvalDate,
-      approverName: approvalApproverName.trim() || 'พล.ท. ชัยพฤกษ์ ด้วงประภัสสร',
+      approverName: approvalApproverName.trim() || 'พล.ท. ธนิศร์ ยูสานนท์',
       approverTitle: approvalApproverTitle.trim() || 'เจ้ากรมกำลังพลทหารบก (จก.กพ.ทบ.)',
       fileName: approvalDocName,
       fileData: approvalDocData,
@@ -1684,7 +1684,7 @@ export default function ClaimDetailPage({ params }) {
             </div>
             <div>
               <span style={{ fontSize: '11.5px', color: 'var(--text-dim)', display: 'block' }}>ผู้ลงนามอนุมัติ:</span>
-              <strong style={{ color: '#fff' }}>{claim.approvalDocument.approverName || 'พล.ท. ชัยพฤกษ์ ด้วงประภัสสร'}</strong>
+              <strong style={{ color: '#fff' }}>{claim.approvalDocument.approverName || 'พล.ท. ธนิศร์ ยูสานนท์'}</strong>
               <span style={{ fontSize: '11px', color: 'var(--text-dim)', display: 'block' }}>{claim.approvalDocument.approverTitle || 'เจ้ากรมกำลังพลทหารบก (จก.กพ.ทบ.)'}</span>
             </div>
             <div>
