@@ -33,6 +33,10 @@ function buildSelfInfo(clientInfo, selfRecord, isAdmin) {
   };
 }
 
+function canViewPresenceData(user) {
+  return Boolean(user && user.role && user.role !== 'UNIT_OFFICER');
+}
+
 export async function GET(request) {
   try {
     await db.ensureReady();
@@ -53,6 +57,13 @@ export async function GET(request) {
         user,
         clientInfo
       });
+    }
+
+    if (!canViewPresenceData(user)) {
+      return NextResponse.json(
+        { success: false, restricted: true, message: 'ไม่มีสิทธิ์เข้าถึงข้อมูลผู้กำลังใช้งานระบบ' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     const snapshot = presenceStore.getSnapshot({
@@ -118,6 +129,18 @@ export async function POST(request) {
         maskedIp: maskIpAddress(clientInfo.ip),
         device: clientInfo.device
       });
+    }
+
+    // หากยังไม่เข้าสู่ระบบ หรือเป็น จนท.หน่วย (UNIT_OFFICER) ให้บันทึกเฉพาะ Heartbeat โดยไม่ส่งรายชื่อ/สถิติผู้ใช้งานกลับไป
+    if (!canViewPresenceData(user)) {
+      return NextResponse.json(
+        {
+          success: true,
+          restricted: true,
+          sessionId: selfRecord.sessionId
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     const snapshot = presenceStore.getSnapshot({

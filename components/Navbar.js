@@ -399,8 +399,10 @@ export default function Navbar({
         {/* Right Tools: Live Online Counter, Theme Switcher, Notifications, User/Login Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', position: 'relative' }}>
 
-          {/* 🟢 ปุ่มนับจำนวนผู้กำลังใช้งานออนไลน์ + ตรวจสอบ Bot */}
-          <LivePresenceMonitor variant="navbar" />
+          {/* 🟢 ปุ่มนับจำนวนผู้กำลังใช้งานออนไลน์ + ตรวจสอบ Bot (ซ่อนเมื่อยังไม่ Login และห้าม จนท.หน่วย UNIT_OFFICER มองเห็น) */}
+          {currentUser && currentUser.role !== 'UNIT_OFFICER' && (
+            <LivePresenceMonitor variant="navbar" />
+          )}
           
           {/* 🌿 Theme Selector Dropdown (เขียวคราม / ฟ้าคราม) */}
           <div style={{ position: 'relative' }}>
