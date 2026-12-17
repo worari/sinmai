@@ -9,6 +9,7 @@ import MobileBottomNav from '@/components/MobileBottomNav';
 import StatusModal from '@/components/StatusModal';
 import NotificationToast from '@/components/NotificationToast';
 import PdpaConsentBanner from '@/components/PdpaConsentBanner';
+import { UndoToastHost } from '@/components/MicroUX';
 import { getOrCreatePresenceSessionId, getOrCreateDeviceFingerprint } from '@/components/LivePresenceMonitor';
 import Link from 'next/link';
 import { Shield, Lock, LogIn, ArrowLeft, UserCheck } from 'lucide-react';
@@ -400,6 +401,9 @@ export default function AppShell({ children }) {
 
       {/* Global Action Status Modal */}
       <StatusModal />
+
+      {/* Global Undo Toast Notification */}
+      <UndoToastHost />
     </div>
   );
 }

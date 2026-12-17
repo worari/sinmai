@@ -14,6 +14,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { formatThaiDate, validateCitizenId, formatCitizenId } from '@/lib/thai-utils';
+import { CopyButton } from '@/components/MicroUX';
 
 const STEPS = [
   { step: 1, title: 'หน่วยเสนอเรื่อง', desc: 'หน่วยต้นสังกัดจัดทำรายงานและแนบเอกสาร 12 รายการ' },
@@ -258,8 +259,10 @@ export default function TrackPage() {
                 </span>
               </div>
               <h2 style={{ fontSize: '21px', color: '#fff', margin: '4px 0' }}>{result.casualtyName}</h2>
-              <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                เลขที่คำร้อง: <strong style={{ color: 'var(--cyan-accent)' }}>{result.trackingCode}</strong> • สังกัด: {result.unitName}
+              <div style={{ fontSize: '13px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span>เลขที่คำร้อง: <strong style={{ color: 'var(--cyan-accent)' }}>{result.trackingCode}</strong></span>
+                <CopyButton text={result.trackingCode} label="คัดลอกเลข" copiedLabel="คัดลอกแล้ว" size="xs" />
+                <span>• สังกัด: {result.unitName}</span>
               </div>
               {result.otherClaimsCount > 0 && (
                 <div style={{ fontSize: '11.5px', color: 'var(--text-dim)', marginTop: '4px' }}>

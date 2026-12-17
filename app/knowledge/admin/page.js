@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import AdminSurveyManager from '@/components/AdminSurveyManager';
+import AdminCertificateManager from '@/components/AdminCertificateManager';
 
 const ADMIN_ROLES = ['ADMIN'];
 
@@ -967,6 +968,26 @@ export default function KnowledgeAdminPage() {
           }}
         >
           <Star size={16} /> แบบประเมินความพึงพอใจ
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('certificate')}
+          className="btn"
+          style={{
+            padding: '8px 18px',
+            fontSize: '13.5px',
+            borderRadius: '8px',
+            background: activeTab === 'certificate' ? 'rgba(212,175,55,0.2)' : 'transparent',
+            border: activeTab === 'certificate' ? '1px solid var(--gold-primary)' : '1px solid transparent',
+            color: activeTab === 'certificate' ? 'var(--gold-primary)' : 'var(--text-muted)',
+            fontWeight: activeTab === 'certificate' ? 600 : 400,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <Award size={16} /> ใบประกาศเกียรติบัตร
         </button>
       </div>
 
@@ -2215,6 +2236,7 @@ export default function KnowledgeAdminPage() {
         </div>
       )}
       {activeTab === 'survey' && <AdminSurveyManager />}
+      {activeTab === 'certificate' && <AdminCertificateManager user={user} />}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   Scale,
   Info
 } from 'lucide-react';
+import { ToggleSwitch, QuantityStepper, SwipeableItem, triggerUndoToast } from '@/components/MicroUX';
 
 const THAI_MONTHS = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -122,12 +123,44 @@ export default function BeneficiaryFormPage() {
   };
 
   const handleRemoveBeneficiary = (idx) => {
+    let removedItem = null;
     setForm((prev) => {
       if (prev.beneficiaries.length <= 1) return prev;
+      removedItem = prev.beneficiaries[idx];
       return {
         ...prev,
         beneficiaries: prev.beneficiaries.filter((_, i) => i !== idx)
       };
+    });
+    if (removedItem) {
+      const snapshot = removedItem;
+      const insertAt = idx;
+      triggerUndoToast({
+        message: `ลบผู้รับเงิน${snapshot.fullName ? ` "${snapshot.fullName}"` : `คนที่ ${idx + 1}`} แล้ว`,
+        durationMs: 5000,
+        onUndo: () => {
+          setForm((prev) => {
+            const next = [...prev.beneficiaries];
+            const safeIdx = Math.min(insertAt, next.length);
+            next.splice(safeIdx, 0, snapshot);
+            return { ...prev, beneficiaries: next };
+          });
+        }
+      });
+    }
+  };
+
+  const handleSetBeneficiaryCount = (nextCount) => {
+    setForm((prev) => {
+      const current = prev.beneficiaries;
+      if (nextCount === current.length) return prev;
+      if (nextCount > current.length) {
+        const extra = Array.from({ length: nextCount - current.length }, (_, i) =>
+          createEmptyBeneficiary(Date.now() + i)
+        );
+        return { ...prev, beneficiaries: [...current, ...extra] };
+      }
+      return { ...prev, beneficiaries: current.slice(0, Math.max(1, nextCount)) };
     });
   };
 
@@ -493,14 +526,18 @@ export default function BeneficiaryFormPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setUseThaiDigits((v) => !v)}
-            className="btn btn-secondary btn-sm"
-            style={{ fontSize: '12.5px' }}
-          >
-            <span>ตัวเลขเอกสาร: {useThaiDigits ? 'เลขไทย (๑๒๓)' : 'เลขอารบิก (123)'}</span>
-          </button>
+          <div style={{
+            padding: '5px 12px',
+            borderRadius: '10px',
+            background: 'rgba(255, 255, 255, 0.04)',
+            border: '1px solid var(--border-glass)'
+          }}>
+            <ToggleSwitch
+              checked={useThaiDigits}
+              onChange={setUseThaiDigits}
+              label={useThaiDigits ? 'เลขไทย (๑๒๓)' : 'เลขอารบิก (123)'}
+            />
+          </div>
 
           <button
             type="button"
@@ -685,7 +722,14 @@ export default function BeneficiaryFormPage() {
                 <span>2. ผู้รับเงินค่าสินไหมทดแทน ({form.beneficiaries.length} รายการ)</span>
               </h2>
 
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <QuantityStepper
+                  value={form.beneficiaries.length}
+                  min={1}
+                  max={10}
+                  onChange={handleSetBeneficiaryCount}
+                  unit="คน"
+                />
                 <button
                   type="button"
                   onClick={handleSplitSharesEqually}
@@ -710,12 +754,17 @@ export default function BeneficiaryFormPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {form.beneficiaries.map((b, idx) => (
-                <div
+                <SwipeableItem
                   key={b.id}
+                  disabled={form.beneficiaries.length <= 1}
+                  actionLabel="ลบ"
+                  onAction={() => handleRemoveBeneficiary(idx)}
+                >
+                <div
                   style={{
                     padding: '14px',
                     borderRadius: '10px',
-                    background: 'rgba(255, 255, 255, 0.03)',
+                    background: 'rgba(13, 33, 29, 0.92)',
                     border: '1px solid var(--border-glass)'
                   }}
                 >
@@ -820,6 +869,7 @@ export default function BeneficiaryFormPage() {
                     </div>
                   </div>
                 </div>
+                </SwipeableItem>
               ))}
             </div>
           </div>

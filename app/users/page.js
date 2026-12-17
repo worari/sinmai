@@ -283,10 +283,11 @@ export default function UserManagementPage() {
     }
   };
 
-  const loadUsers = async () => {
+  const loadUsers = async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/users');
+      const url = forceRefresh ? `/api/users?refresh=1&_t=${Date.now()}` : `/api/users?_t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setUsers(data.users || []);
@@ -810,7 +811,7 @@ export default function UserManagementPage() {
           <button 
             type="button"
             onClick={() => {
-              loadUsers();
+              loadUsers(true);
               loadLogs();
             }}
             className="btn btn-secondary"

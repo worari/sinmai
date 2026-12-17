@@ -41,6 +41,7 @@ import {
 import { formatThaiDate, getFiscalYear } from '@/lib/thai-utils';
 import { CLAIM_STATUS } from '@/lib/constants';
 import PaginationBar from '@/components/PaginationBar';
+import { CardGridSkeleton, PullToRefresh } from '@/components/MicroUX';
 
 const DASHBOARD_CARD_STYLE = {
   padding: '24px',
@@ -693,6 +694,7 @@ export default function DashboardPage() {
   };
 
   return (
+    <PullToRefresh onRefresh={() => loadDashboardData(currentUser, selectedFiscalYear, startDate, endDate)}>
     <div className="container" style={{ paddingTop: '28px', paddingBottom: '40px' }}>
       
       {/* Top Banner & Real-time Status */}
@@ -827,6 +829,11 @@ export default function DashboardPage() {
       {/* ========================================================================= */}
       {/* SECTION 1: 4 SUMMARY METRIC CARDS (เน้นจำแนกผู้เสียชีวิต ป่วย/อุบัติเหตุ) */}
       {/* ========================================================================= */}
+      {!stats ? (
+        <div style={{ marginBottom: '24px' }}>
+          <CardGridSkeleton count={4} />
+        </div>
+      ) : (
       <div className="grid-cols-4" style={{ marginBottom: '24px' }}>
         
         {/* Card 1: ผู้เสียชีวิต (กำลังพล) พร้อมแจกแจง ป่วย และ อุบัติเหตุ */}
@@ -987,6 +994,7 @@ export default function DashboardPage() {
         </div>
 
       </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SECTION 2 (NEW!): แผงรายงานสถานะคำร้องตาม Workflow 5 ขั้นตอนสำคัญ (Interactive Drill-Down) */}
@@ -1954,5 +1962,6 @@ export default function DashboardPage() {
       )}
 
     </div>
+    </PullToRefresh>
   );
 }

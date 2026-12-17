@@ -23,6 +23,11 @@ export async function GET(request) {
     const auth = await requireAuth(request, db, { roles: ['ADMIN'] });
     if (auth.response) return auth.response;
 
+    const { searchParams } = new URL(request.url);
+    if (searchParams.get('refresh') === '1') {
+      await db.ensureReady({ forceRefresh: true });
+    }
+
     const users = db.getAllUsers();
     const summary = db.getUserSummary();
     return NextResponse.json({ success: true, users, summary }, { headers: { 'Cache-Control': 'no-store' } });

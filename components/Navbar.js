@@ -536,22 +536,26 @@ export default function Navbar({
                 >
                   <Bell size={18} />
                   {unreadCount > 0 && (
-                    <span style={{
-                      position: 'absolute',
-                      top: '-3px',
-                      right: '-3px',
-                      background: 'var(--ruby-danger)',
-                      color: '#fff',
-                      borderRadius: '50%',
-                      minWidth: '18px',
-                      height: '18px',
-                      padding: '0 4px',
-                      fontSize: '11px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 700
-                    }}>
+                    <span
+                      key={unreadCount}
+                      className="ux-badge-bump"
+                      style={{
+                        position: 'absolute',
+                        top: '-3px',
+                        right: '-3px',
+                        background: 'var(--ruby-danger)',
+                        color: '#fff',
+                        borderRadius: '50%',
+                        minWidth: '18px',
+                        height: '18px',
+                        padding: '0 4px',
+                        fontSize: '11px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontWeight: 700
+                      }}
+                    >
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}

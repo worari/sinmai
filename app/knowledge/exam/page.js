@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SatisfactionSurveyPanel from '@/components/SatisfactionSurveyPanel';
+import KnowledgeCertificateModal from '@/components/KnowledgeCertificateModal';
 import { 
   Clock, 
   AlertCircle, 
@@ -47,6 +48,7 @@ export default function ExamPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
+  const [showCertificateModal, setShowCertificateModal] = useState(false);
   const timerRef = useRef(null);
   const startedAtRef = useRef(null);
 
@@ -348,6 +350,23 @@ export default function ExamPage() {
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
             {isPassed && (
+              <button
+                type="button"
+                onClick={() => setShowCertificateModal(true)}
+                className="btn btn-primary"
+                style={{
+                  padding: '11px 24px',
+                  fontWeight: 700,
+                  gap: '7px',
+                  boxShadow: '0 4px 18px rgba(212, 175, 55, 0.4)'
+                }}
+              >
+                <Award size={18} />
+                <span>พิมพ์ใบประกาศเกียรติบัตร</span>
+              </button>
+            )}
+
+            {isPassed && (
               <Link href="/dashboard" className="btn btn-success" style={{ padding: '11px 26px', fontWeight: 700, boxShadow: '0 4px 16px rgba(16, 185, 129, 0.35)' }}>
                 <BarChart3 size={17} />
                 <span>เข้าสู่หน้าหลักใช้งานระบบทันที</span>
@@ -461,6 +480,16 @@ export default function ExamPage() {
             })}
           </div>
         </div>
+
+        {/* Modal พรีวิวและสั่งพิมพ์หนังสือรับรองความรู้ (ใบประกาศเกียรติบัตร) */}
+        <KnowledgeCertificateModal
+          open={showCertificateModal}
+          onClose={() => setShowCertificateModal(false)}
+          user={user}
+          score={result.score}
+          passedAt={result.completedAt || new Date().toISOString()}
+          certificateNo={result.id ? `RTA-${String(result.id).slice(-8).toUpperCase()}` : ''}
+        />
 
       </div>
     );

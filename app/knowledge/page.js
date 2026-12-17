@@ -4,7 +4,8 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { BookOpen, CheckCircle2, Clock, AlertCircle, ShieldCheck, Play, FileText, Video, Lock, BarChart3, PlusCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock, AlertCircle, ShieldCheck, Play, FileText, Video, Lock, BarChart3, PlusCircle, Award } from 'lucide-react';
+import KnowledgeCertificateModal from '@/components/KnowledgeCertificateModal';
 
 export default function KnowledgePage() {
   const [user, setUser] = useState(null);
@@ -13,6 +14,7 @@ export default function KnowledgePage() {
   const [videos, setVideos] = useState([]);
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [showCertificateModal, setShowCertificateModal] = useState(false);
 
   const loadData = async (uid) => {
     try {
@@ -87,6 +89,7 @@ export default function KnowledgePage() {
 
   const isAdmin = user?.role === 'ADMIN';
   const passed = isAdmin || status?.passed === true || status?.canUseSystem === true || user?.knowledgePassed === true;
+  const hasPassedExam = isAdmin || status?.passed === true || user?.knowledgePassed === true || Boolean(status?.bestPassed);
   const canTake = status?.windowOpen?.open === true;
   const attemptCount = status?.attemptCount || 0;
   const latestScore = isAdmin ? 100 : status?.score;
@@ -165,6 +168,16 @@ export default function KnowledgePage() {
 
           {passed && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {hasPassedExam && (
+                <button
+                  type="button"
+                  onClick={() => setShowCertificateModal(true)}
+                  className="btn btn-primary btn-sm"
+                  style={{ padding: '8px 16px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Award size={16} /> พิมพ์ใบประกาศเกียรติบัตร
+                </button>
+              )}
               <Link href="/dashboard" className="btn btn-success btn-sm" style={{ padding: '8px 16px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <BarChart3 size={16} /> เข้าสู่หน้า Dashboard ใช้งานทันที
               </Link>
@@ -278,6 +291,14 @@ export default function KnowledgePage() {
           </div>
         </div>
       )}
+      <KnowledgeCertificateModal
+        open={showCertificateModal}
+        onClose={() => setShowCertificateModal(false)}
+        user={user}
+        score={status?.bestPassed?.score ?? latestScore ?? 100}
+        passedAt={status?.bestPassed?.completedAt || status?.passedAt || new Date().toISOString()}
+        certificateNo={status?.bestPassed?.id ? `RTA-${String(status.bestPassed.id).slice(-8).toUpperCase()}` : ''}
+      />
     </div>
   );
 }

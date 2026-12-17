@@ -51,6 +51,7 @@ import { CLAIM_STATUS } from '@/lib/constants';
 import { triggerStatusPopup } from '@/components/StatusModal';
 import SampleDocumentViewer from '@/components/SampleDocumentViewer';
 import PaginationBar from '@/components/PaginationBar';
+import { TableSkeleton, CopyButton, HoldToConfirmButton, PullToRefresh } from '@/components/MicroUX';
 import { getSocketClient } from '@/lib/socket-client';
 
 const CLAIMS_PER_PAGE = 10;
@@ -859,6 +860,7 @@ export default function ClaimsListPage() {
     ['PAID', 'SK_NOTIFIED'].includes(statusFilter);
 
   return (
+    <PullToRefresh onRefresh={() => loadClaims(currentUser, latestQueryRef.current, { silent: true })}>
     <div className="container" style={{ paddingTop: '28px', paddingBottom: '60px' }}>
 
       {/* Header & Scoping Notice */}
@@ -1273,7 +1275,9 @@ export default function ClaimsListPage() {
       {/* Claims List Table */}
       <div className="glass-panel" style={{ padding: '20px' }}>
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>กำลังโหลดรายการคำร้อง...</div>
+          <div style={{ padding: '16px 0' }}>
+            <TableSkeleton rows={6} cols={6} />
+          </div>
         ) : authError ? (
           <div style={{ textAlign: 'center', padding: '48px 24px', maxWidth: '520px', margin: '0 auto' }}>
             <div style={{
@@ -1362,9 +1366,12 @@ export default function ClaimsListPage() {
 
                       {/* Tracking Code */}
                       <td style={{ padding: '14px', fontWeight: 600, color: 'var(--gold-primary)' }}>
-                        <Link href={`/claims/${claim.id}`} style={{ color: 'var(--gold-primary)', textDecoration: 'none' }} title="คลิกเพื่อดูรายละเอียดคำร้อง">
-                          {claim.trackingCode}
-                        </Link>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <Link href={`/claims/${claim.id}`} style={{ color: 'var(--gold-primary)', textDecoration: 'none' }} title="คลิกเพื่อดูรายละเอียดคำร้อง">
+                            {claim.trackingCode}
+                          </Link>
+                          <CopyButton text={claim.trackingCode} label="" copiedLabel="คัดลอกแล้ว" size="xs" />
+                        </div>
                       </td>
 
                       {/* Report Date */}
@@ -2189,16 +2196,15 @@ export default function ClaimsListPage() {
               >
                 ยกเลิก
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="btn btn-danger"
+              <HoldToConfirmButton
+                onConfirm={handleConfirmDelete}
+                loading={deleting}
                 disabled={deleting}
-                style={{ gap: '6px' }}
-              >
-                <Trash2 size={16} />
-                <span>{deleting ? 'กำลังลบคำร้อง...' : 'ยืนยันการลบคำร้อง'}</span>
-              </button>
+                label="กดค้างเพื่อยืนยันการลบคำร้อง"
+                holdingLabel="กำลังยืนยันการลบ..."
+                doneLabel="กำลังลบคำร้อง..."
+                holdMs={1200}
+              />
             </div>
           </div>
         </div>
@@ -2563,5 +2569,6 @@ export default function ClaimsListPage() {
       )}
 
     </div>
+    </PullToRefresh>
   );
 }

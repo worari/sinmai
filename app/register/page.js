@@ -8,6 +8,7 @@ import { Shield, UserPlus, CheckCircle2, AlertCircle, ArrowLeft, Clock, LogIn, U
 import { MILITARY_RANKS, validateCitizenId, validatePhoneNumber, validateEmail, validateName, formatPhoneNumber } from '@/lib/thai-utils';
 import { USER_ROLES } from '@/lib/constants';
 import UnitAutocomplete from '@/components/UnitAutocomplete';
+import { PasswordStrengthMeter, InlineValidationHint } from '@/components/MicroUX';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -422,17 +423,24 @@ export default function RegisterPage() {
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                 required
               />
+              <PasswordStrengthMeter password={formData.password} />
             </div>
 
             <div className="form-group">
               <label className="form-label required">ยืนยันรหัสผ่าน</label>
               <input 
                 type="password" 
-                className="form-input"
+                className={`form-input ${formData.confirmPassword ? (formData.password === formData.confirmPassword ? 'input-valid' : 'input-invalid') : ''}`}
                 placeholder="กรอกรหัสผ่านซ้ำอีกครั้ง"
                 value={formData.confirmPassword}
                 onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
                 required
+              />
+              <InlineValidationHint
+                show={Boolean(formData.confirmPassword)}
+                valid={formData.password === formData.confirmPassword}
+                validText="รหัสผ่านตรงกัน"
+                invalidText="รหัสผ่านไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง"
               />
             </div>
           </div>
@@ -472,7 +480,7 @@ export default function RegisterPage() {
             style={{ width: '100%', padding: '12px', marginTop: '10px' }}
             disabled={loading}
           >
-            <UserPlus size={18} />
+            {loading ? <span className="ux-spinner" /> : <UserPlus size={18} />}
             <span>{loading ? 'กำลังส่งข้อมูลลงทะเบียน...' : 'ส่งคำขอลงทะเบียน (รอแอดมินอนุมัติ)'}</span>
           </button>
 

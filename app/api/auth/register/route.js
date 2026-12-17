@@ -72,7 +72,7 @@ export async function POST(request) {
       }, { status: 400 });
     }
 
-    await db.ensureReady();
+    await db.ensureReady({ forceRefresh: true });
     const allUnits = db.getAllUnits();
     const matchedUnit = allUnits.find((u) => u.id === unitId);
     if (!matchedUnit) {
@@ -127,8 +127,25 @@ export async function POST(request) {
         acceptedAt: new Date().toISOString()
       },
       ip: clientInfo.ip,
-      device: clientInfo.device
+      device: clientInfo.device,
+      _deferPersist: true
     });
+    delete newUser._deferPersist;
+
+    try {
+      await db.persistUserFast(newUser, db._lastActivityLog, { throwOnError: true });
+    } catch (persistErr) {
+      // Rollback ข้อมูลในหน่วยความจำหากบันทึกฐานข้อมูลไม่สำเร็จ เพื่อไม่ให้แสดงผลว่าลงทะเบียนสำเร็จทั้งที่ยังไม่ถูกบันทึกจริง
+      db.users = db.users.filter((u) => u.id !== newUser.id);
+      if (db._lastActivityLog?.id) {
+        db.activityLogs = db.activityLogs.filter((l) => l.id !== db._lastActivityLog.id);
+      }
+      console.error('Register persistUserFast failed:', persistErr);
+      return NextResponse.json({
+        success: false,
+        message: 'ไม่สามารถบันทึกข้อมูลการลงทะเบียนลงฐานข้อมูลได้ กรุณาลองใหม่อีกครั้ง หรือติดต่อผู้ดูแลระบบ'
+      }, { status: 500 });
+    }
     await db.flush();
 
     const { password: _, ...safeUser } = newUser;

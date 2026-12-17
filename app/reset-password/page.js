@@ -19,6 +19,7 @@ import {
   Clock
 } from 'lucide-react';
 import { validateCitizenId, validatePhoneNumber, validateEmail } from '@/lib/thai-utils';
+import { PasswordStrengthMeter } from '@/components/MicroUX';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -265,6 +266,8 @@ export default function ResetPasswordPage() {
           <span>ยืนยันรหัสผ่านตรงกัน</span>
         </div>
       </div>
+
+      <PasswordStrengthMeter password={newPassword} />
     </>
   );
 
