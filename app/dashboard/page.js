@@ -940,6 +940,13 @@ export default function DashboardPage() {
                 </span>
                 <strong style={{ color: '#fff' }}>{stats?.deceasedCombatCount ?? 0} นาย</strong>
               </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  • สาเหตุอื่น / ไม่ระบุ:
+                </span>
+                <strong style={{ color: '#cbd5e1' }}>{stats?.deceasedOtherCount ?? 0} นาย</strong>
+              </div>
             </div>
           </div>
           
@@ -975,6 +982,10 @@ export default function DashboardPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ color: '#fbbf24' }}>🛡️ หน้าที่สนาม/ปะทะ:</span>
                 <strong style={{ color: '#fff' }}>{stats?.disabledCombatCount ?? 0} นาย</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--text-dim)' }}>• สาเหตุอื่น / ไม่ระบุ:</span>
+                <strong style={{ color: '#cbd5e1' }}>{stats?.disabledOtherCount ?? 0} นาย</strong>
               </div>
             </div>
           </div>
@@ -1066,7 +1077,11 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px' }}>
+            <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '12.5px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: '#93c5fd' }}>รอ กสพ. รับเรื่อง:</span>
+                <strong style={{ color: '#fff' }}>{stats?.submittedCount ?? 0} เรื่อง</strong>
+              </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ color: '#38bdf8' }}>ตรวจเอกสาร (กสพ.):</span>
                 <strong style={{ color: '#fff' }}>{stats?.underReviewCount ?? 0} เรื่อง</strong>
@@ -1076,14 +1091,22 @@ export default function DashboardPage() {
                 <strong style={{ color: '#fff' }}>{stats?.pendingApprovalCount ?? 0} เรื่อง</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: '#fca5a5' }}>ตีกลับให้หน่วยแก้ไข:</span>
-                <strong style={{ color: '#f87171' }}>{stats?.rejectedClaimsCount ?? 0} เรื่อง</strong>
+                <span style={{ color: '#6ee7b7' }}>อนุมัติแล้ว / รอ บ.ประกันโอน:</span>
+                <strong style={{ color: '#fff' }}>
+                  {Math.max(
+                    0,
+                    (stats?.inProgressCount ?? 0) -
+                      (stats?.submittedCount ?? 0) -
+                      (stats?.underReviewCount ?? 0) -
+                      (stats?.pendingApprovalCount ?? 0)
+                  )} เรื่อง
+                </strong>
               </div>
             </div>
           </div>
 
           <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '10px' }}>
-            ควบคุมกรอบเวลาดำเนินเรื่อง SLA 30 วัน
+            ควบคุมกรอบเวลา SLA 30 วัน • ตีกลับแก้ไข (แยกต่างหาก): <strong style={{ color: '#fca5a5' }}>{stats?.rejectedClaimsCount ?? 0} เรื่อง</strong>
           </div>
         </div>
 
