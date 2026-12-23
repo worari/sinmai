@@ -482,14 +482,16 @@ export default function DashboardPage() {
       const keys = [];
       const add = (val) => {
         const k = toDateKey(val);
-        if (k) keys.push(k);
+        if (k && !keys.includes(k)) keys.push(k);
       };
       add(c.transferDetails?.transferDate);
       add(c.paymentDetails?.transferDate);
       if (Array.isArray(c.paymentDetails?.transfers)) {
         c.paymentDetails.transfers.forEach((t) => add(t?.transferDate));
       }
-      add(c.paidAt);
+      if (keys.length === 0) {
+        add(c.paidAt);
+      }
       return keys;
     };
 
@@ -513,59 +515,17 @@ export default function DashboardPage() {
     });
   }, [recentClaims, effectiveFiscalYear, startDate, endDate, dateMode]);
 
-  // รายการคำร้องที่โอนเงินจริงในช่วงวันที่ที่เลือก (ยึดวันที่โอนเงิน transferDate / paidAt เพื่อเชื่อมโยงขั้นตอนที่ 4 กับ Dashboard)
-  const paidInRangeClaims = useMemo(() => {
-    if (!startDate && !endDate) return [];
-    const toDateKey = (raw) => {
-      if (!raw) return '';
-      if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return raw.trim();
-      if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
-        const d = new Date(raw);
-        if (!isNaN(d.getTime())) {
-          const bkk = new Date(d.getTime() + 7 * 60 * 60 * 1000);
-          return bkk.toISOString().slice(0, 10);
-        }
-        return raw.slice(0, 10);
-      }
-      const d = new Date(raw);
-      if (isNaN(d.getTime())) return '';
-      const bkk = new Date(d.getTime() + 7 * 60 * 60 * 1000);
-      return bkk.toISOString().slice(0, 10);
-    };
-    const isKeyInRange = (dk) => {
-      if (!dk) return false;
-      if (startDate && dk < startDate) return false;
-      if (endDate && dk > endDate) return false;
-      return true;
-    };
-    return recentClaims.filter((c) => {
-      if (c.status !== 'PAID' && c.status !== 'SK_NOTIFIED') return false;
-      const keys = [];
-      const add = (val) => { const k = toDateKey(val); if (k) keys.push(k); };
-      add(c.transferDetails?.transferDate);
-      add(c.paymentDetails?.transferDate);
-      if (Array.isArray(c.paymentDetails?.transfers)) {
-        c.paymentDetails.transfers.forEach((t) => add(t?.transferDate));
-      }
-      add(c.paidAt);
-      return keys.some(isKeyInRange);
-    });
-  }, [recentClaims, startDate, endDate]);
-
   // ข้อมูล Workflow Stage ที่ถูกคลิกเลือก
   const activeWorkflowStage = useMemo(
     () => WORKFLOW_STAGES.find((s) => s.key === selectedWorkflowKey) || null,
     [selectedWorkflowKey]
   );
 
-  // รายการคำร้องทั้งหมดใน Workflow Stage ที่เลือก
+  // รายการคำร้องทั้งหมดใน Workflow Stage ที่เลือก (ยึดตามตัวกรองห้วงเวลาและเกณฑ์วันที่ที่เลือกจริง 100%)
   const workflowStageClaims = useMemo(() => {
     if (!activeWorkflowStage) return [];
-    if (activeWorkflowStage.key === 'PAID' && isDateRangeActive && dateMode === 'report') {
-      return paidInRangeClaims;
-    }
     return fiscalScopedClaims.filter((c) => activeWorkflowStage.matcher(c));
-  }, [fiscalScopedClaims, paidInRangeClaims, activeWorkflowStage, isDateRangeActive, dateMode]);
+  }, [fiscalScopedClaims, activeWorkflowStage]);
 
   // กรองเพิ่มเติมด้วย Sub-status และคำค้นหาภายในแผง Workflow
   const filteredWorkflowClaims = useMemo(() => {
@@ -1037,68 +997,70 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Card 3: ยอดเงินสินไหมที่จ่ายโอนแล้ว (เชื่อมโยงตามวันที่ทำการโอนเงินจริงเมื่อเลือกช่วงวันที่) */}
-        {(() => {
-          const usePaidDateInRange = isDateRangeActive && dateMode === 'report';
-          const displayPaidAmount = usePaidDateInRange
-            ? (stats?.paidInRangeAmount ?? stats?.totalPaidAmount ?? 0)
-            : (stats?.totalPaidAmount ?? 0);
-          const displayPaidCount = usePaidDateInRange
-            ? (stats?.paidInRangeCount ?? stats?.paidClaimsCount ?? 0)
-            : (stats?.paidClaimsCount ?? 0);
-          const samePeriodPaid = stats?.paidClaimsCount ?? 0;
-          const carryOverPaid = Math.max(0, displayPaidCount - samePeriodPaid);
-
-          return (
-            <div className="glass-panel" style={{ padding: '20px', borderTop: '3.5px solid var(--emerald-success)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        {/* Card 3: ยอดเงินสินไหมที่จ่ายโอนแล้ว (ตรงตามตัวกรองห้วงเวลาและเกณฑ์วันที่ที่เลือกจริง 100%) */}
+        <div className="glass-panel" style={{ padding: '20px', borderTop: '3.5px solid var(--emerald-success)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>ยอดเงินสินไหมจ่ายโอนแล้ว</div>
-                    <div style={{ fontSize: '26px', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
-                      {Number(displayPaidAmount || 0).toLocaleString('th-TH')} <span style={{ fontSize: '15px', color: 'var(--text-dim)', fontWeight: 400 }}>บาท</span>
-                    </div>
-                  </div>
-                  <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Coins size={22} color="#34d399" />
-                  </div>
-                </div>
-
-                <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#6ee7b7' }}>✓ โอนสำเร็จ{usePaidDateInRange ? ' (ตามวันที่โอน)' : 'แล้ว'}:</span>
-                    <strong style={{ color: '#fff' }}>{displayPaidCount} เรื่อง</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: 'var(--text-dim)' }}>ยอดรวมที่ยื่นทั้งหมด:</span>
-                    <span style={{ color: 'var(--gold-light)' }}>{stats ? stats.totalCompensationAmount?.toLocaleString('th-TH') : 0} บ.</span>
-                  </div>
-                  {usePaidDateInRange && carryOverPaid > 0 ? (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ color: 'var(--text-dim)' }}>ยื่นในห้วง / ยื่นก่อนหน้า:</span>
-                      <span style={{ color: '#6ee7b7', fontWeight: 600 }}>
-                        {samePeriodPaid} / {carryOverPaid} เรื่อง
-                      </span>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ color: 'var(--text-dim)' }}>อัตราจ่ายเงินสำเร็จ:</span>
-                      <span style={{ color: '#34d399', fontWeight: 700 }}>
-                        {stats?.totalClaims > 0 ? Math.round(((stats.paidClaimsCount || 0) / stats.totalClaims) * 100) : 0}%
-                      </span>
-                    </div>
-                  )}
+                <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>ยอดเงินสินไหมจ่ายโอนแล้ว</div>
+                <div style={{ fontSize: '26px', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
+                  {stats ? stats.totalPaidAmount?.toLocaleString('th-TH') : 0} <span style={{ fontSize: '15px', color: 'var(--text-dim)', fontWeight: 400 }}>บาท</span>
                 </div>
               </div>
-
-              <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '10px' }}>
-                {usePaidDateInRange
-                  ? 'เชื่อมโยงตามวันที่ทำการโอนเงิน (ขั้นตอนที่ 4) ในช่วงวันที่ที่เลือก'
-                  : 'โอนเข้าบัญชีทายาทโดย บ.ประกันภัย'}
+              <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Coins size={22} color="#34d399" />
               </div>
             </div>
-          );
-        })()}
+
+            <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: '#6ee7b7' }}>✓ โอนสำเร็จแล้ว:</span>
+                <strong style={{ color: '#fff' }}>{stats?.paidClaimsCount ?? 0} เรื่อง</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--text-dim)' }}>ยอดรวมที่ยื่นทั้งหมด:</span>
+                <span style={{ color: 'var(--gold-light)' }}>{stats ? stats.totalCompensationAmount?.toLocaleString('th-TH') : 0} บ.</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--text-dim)' }}>อัตราจ่ายเงินสำเร็จ:</span>
+                <span style={{ color: '#34d399', fontWeight: 700 }}>
+                  {stats?.totalClaims > 0 ? Math.round(((stats.paidClaimsCount || 0) / stats.totalClaims) * 100) : 0}%
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {isDateRangeActive && dateMode === 'report' && (stats?.paidInRangeCount || 0) > (stats?.paidClaimsCount || 0) ? (
+            <button
+              type="button"
+              onClick={() => {
+                handleDateRangeChange(startDate, endDate, 'paid');
+                setSelectedWorkflowKey('PAID');
+                setWorkflowSubStatus('ALL');
+              }}
+              style={{
+                marginTop: '10px',
+                padding: '6px 9px',
+                borderRadius: '7px',
+                background: 'rgba(16, 185, 129, 0.14)',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                color: '#6ee7b7',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                textAlign: 'left',
+                cursor: 'pointer',
+                width: '100%'
+              }}
+              title="คลิกเพื่อสลับดูรายการทั้งหมดที่โอนเงินในช่วงวันที่นี้ (รวมเคสยื่นเดือนก่อน)"
+            >
+              โอนจริงตามวันที่โอนในห้วงนี้: <strong>{stats.paidInRangeCount} เรื่อง</strong> ({Number(stats.paidInRangeAmount || 0).toLocaleString('th-TH')} บ.) → สลับดูรายการ
+            </button>
+          ) : (
+            <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '10px' }}>
+              โอนเข้าบัญชีทายาทโดย บ.ประกันภัย
+            </div>
+          )}
+        </div>
 
         {/* Card 4: เรื่องค้างดำเนินการ & SLA */}
         <div className="glass-panel" style={{ padding: '20px', borderTop: '3.5px solid var(--cyan-accent)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -1197,13 +1159,7 @@ export default function DashboardPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
           {WORKFLOW_STAGES.map((stage) => {
             const isActive = selectedWorkflowKey === stage.key;
-            const usePaidDateInRange = stage.key === 'PAID' && isDateRangeActive && dateMode === 'report';
-            const statValue = usePaidDateInRange
-              ? (stats?.paidInRangeCount ?? stats?.[stage.statKey] ?? 0)
-              : (stats?.[stage.statKey] ?? 0);
-            const paidStageAmount = usePaidDateInRange
-              ? (stats?.paidInRangeAmount ?? stats?.totalPaidAmount ?? 0)
-              : (stats?.totalPaidAmount ?? 0);
+            const statValue = stats?.[stage.statKey] ?? 0;
 
             const StageIcon =
               stage.key === 'ALL_SUBMITTED'
@@ -1224,7 +1180,7 @@ export default function DashboardPage() {
                   : stage.key === 'COMMANDER_APPROVED'
                     ? <>• ผ่านการลงนามอนุมัติ: <strong>{stats?.commanderApprovedCount ?? 0} เรื่อง</strong></>
                     : stage.key === 'PAID'
-                      ? <>• ยอดเงินโอนรวม: <strong>{Number(paidStageAmount || 0).toLocaleString('th-TH')} บ.</strong></>
+                      ? <>• ยอดเงินโอนรวม: <strong>{stats ? stats.totalPaidAmount?.toLocaleString('th-TH') : 0} บ.</strong></>
                       : <>• ตีกลับเอกสารให้หน่วยแก้ไข: <strong>{stats?.rejectedClaimsCount ?? 0} เรื่อง</strong></>;
 
             return (
@@ -1627,40 +1583,22 @@ export default function DashboardPage() {
           </div>
 
           {/* ยอดเงินโอนจริง & จำนวนเรื่องที่โอนแล้ว */}
-          {(() => {
-            const usePaidInRange = isDateRangeActive && dateMode === 'report';
-            const displayNormalPaidAmt = usePaidInRange
-              ? (stats?.normalPaidInRangeAmount ?? stats?.normalPaidAmount ?? 0)
-              : (stats?.normalPaidAmount ?? 0);
-            const displayNormalPaidCnt = usePaidInRange
-              ? (stats?.normalPaidInRangeCount ?? stats?.normalPaidCount ?? 0)
-              : (stats?.normalPaidCount ?? 0);
-            return (
-              <div style={{
-                padding: '16px',
-                borderRadius: '10px',
-                background: 'rgba(0, 0, 0, 0.35)',
-                border: '1px solid var(--border-glass)',
-                marginBottom: '16px'
-              }}>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  ยอดเงินโอนเข้าบัญชีทายาทแล้ว (ยามปกติ){usePaidInRange ? ' • ตามวันที่โอนเงินในห้วง' : ''}:
-                </div>
-                <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--cyan-accent)', marginTop: '4px' }}>
-                  {Number(displayNormalPaidAmt || 0).toLocaleString('th-TH')} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
-                </div>
-                <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle2 size={15} color="var(--cyan-accent)" />
-                  <span>
-                    โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{displayNormalPaidCnt}</strong> เรื่อง
-                    {usePaidInRange
-                      ? ` (ยื่นในห้วงนี้ ${stats?.normalClaimCount ?? 0} เรื่อง)`
-                      : ` (จากที่ยื่นทั้งหมด ${stats?.normalClaimCount ?? 0} เรื่อง)`}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
+          <div style={{
+            padding: '16px',
+            borderRadius: '10px',
+            background: 'rgba(0, 0, 0, 0.35)',
+            border: '1px solid var(--border-glass)',
+            marginBottom: '16px'
+          }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>ยอดเงินโอนเข้าบัญชีทายาทแล้ว (ยามปกติ):</div>
+            <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--cyan-accent)', marginTop: '4px' }}>
+              {stats ? stats.normalPaidAmount?.toLocaleString('th-TH') : 0} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
+            </div>
+            <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <CheckCircle2 size={15} color="var(--cyan-accent)" />
+              <span>โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{stats?.normalPaidCount ?? 0}</strong> เรื่อง (จากที่ยื่นทั้งหมด {stats?.normalClaimCount ?? 0} เรื่อง)</span>
+            </div>
+          </div>
 
           {/* Progress Bar & Details */}
           <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1731,40 +1669,22 @@ export default function DashboardPage() {
           </div>
 
           {/* ยอดเงินโอนจริง & จำนวนเรื่องที่โอนแล้ว */}
-          {(() => {
-            const usePaidInRange = isDateRangeActive && dateMode === 'report';
-            const displayHighRiskPaidAmt = usePaidInRange
-              ? (stats?.highRiskPaidInRangeAmount ?? stats?.highRiskPaidAmount ?? 0)
-              : (stats?.highRiskPaidAmount ?? 0);
-            const displayHighRiskPaidCnt = usePaidInRange
-              ? (stats?.highRiskPaidInRangeCount ?? stats?.highRiskPaidCount ?? 0)
-              : (stats?.highRiskPaidCount ?? 0);
-            return (
-              <div style={{
-                padding: '16px',
-                borderRadius: '10px',
-                background: 'rgba(0, 0, 0, 0.35)',
-                border: '1px solid var(--border-glass)',
-                marginBottom: '16px'
-              }}>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  ยอดเงินโอนเข้าบัญชีทายาทแล้ว (เสี่ยงภัย){usePaidInRange ? ' • ตามวันที่โอนเงินในห้วง' : ''}:
-                </div>
-                <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--gold-primary)', marginTop: '4px' }}>
-                  {Number(displayHighRiskPaidAmt || 0).toLocaleString('th-TH')} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
-                </div>
-                <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle2 size={15} color="var(--gold-primary)" />
-                  <span>
-                    โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{displayHighRiskPaidCnt}</strong> เรื่อง
-                    {usePaidInRange
-                      ? ` (ยื่นในห้วงนี้ ${stats?.highRiskClaimCount ?? 0} เรื่อง)`
-                      : ` (จากที่ยื่นทั้งหมด ${stats?.highRiskClaimCount ?? 0} เรื่อง)`}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
+          <div style={{
+            padding: '16px',
+            borderRadius: '10px',
+            background: 'rgba(0, 0, 0, 0.35)',
+            border: '1px solid var(--border-glass)',
+            marginBottom: '16px'
+          }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>ยอดเงินโอนเข้าบัญชีทายาทแล้ว (เสี่ยงภัย):</div>
+            <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--gold-primary)', marginTop: '4px' }}>
+              {stats ? stats.highRiskPaidAmount?.toLocaleString('th-TH') : 0} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
+            </div>
+            <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <CheckCircle2 size={15} color="var(--gold-primary)" />
+              <span>โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{stats?.highRiskPaidCount ?? 0}</strong> เรื่อง (จากที่ยื่นทั้งหมด {stats?.highRiskClaimCount ?? 0} เรื่อง)</span>
+            </div>
+          </div>
 
           {/* Progress Bar & Details */}
           <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
