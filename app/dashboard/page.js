@@ -1627,22 +1627,40 @@ export default function DashboardPage() {
           </div>
 
           {/* ยอดเงินโอนจริง & จำนวนเรื่องที่โอนแล้ว */}
-          <div style={{
-            padding: '16px',
-            borderRadius: '10px',
-            background: 'rgba(0, 0, 0, 0.35)',
-            border: '1px solid var(--border-glass)',
-            marginBottom: '16px'
-          }}>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>ยอดเงินโอนเข้าบัญชีทายาทแล้ว (ยามปกติ):</div>
-            <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--cyan-accent)', marginTop: '4px' }}>
-              {stats ? stats.normalPaidAmount?.toLocaleString('th-TH') : 0} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
-            </div>
-            <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CheckCircle2 size={15} color="var(--cyan-accent)" />
-              <span>โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{stats?.normalPaidCount ?? 0}</strong> เรื่อง (จากที่ยื่นทั้งหมด {stats?.normalClaimCount ?? 0} เรื่อง)</span>
-            </div>
-          </div>
+          {(() => {
+            const usePaidInRange = isDateRangeActive && dateMode === 'report';
+            const displayNormalPaidAmt = usePaidInRange
+              ? (stats?.normalPaidInRangeAmount ?? stats?.normalPaidAmount ?? 0)
+              : (stats?.normalPaidAmount ?? 0);
+            const displayNormalPaidCnt = usePaidInRange
+              ? (stats?.normalPaidInRangeCount ?? stats?.normalPaidCount ?? 0)
+              : (stats?.normalPaidCount ?? 0);
+            return (
+              <div style={{
+                padding: '16px',
+                borderRadius: '10px',
+                background: 'rgba(0, 0, 0, 0.35)',
+                border: '1px solid var(--border-glass)',
+                marginBottom: '16px'
+              }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  ยอดเงินโอนเข้าบัญชีทายาทแล้ว (ยามปกติ){usePaidInRange ? ' • ตามวันที่โอนเงินในห้วง' : ''}:
+                </div>
+                <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--cyan-accent)', marginTop: '4px' }}>
+                  {Number(displayNormalPaidAmt || 0).toLocaleString('th-TH')} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
+                </div>
+                <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <CheckCircle2 size={15} color="var(--cyan-accent)" />
+                  <span>
+                    โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{displayNormalPaidCnt}</strong> เรื่อง
+                    {usePaidInRange
+                      ? ` (ยื่นในห้วงนี้ ${stats?.normalClaimCount ?? 0} เรื่อง)`
+                      : ` (จากที่ยื่นทั้งหมด ${stats?.normalClaimCount ?? 0} เรื่อง)`}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Progress Bar & Details */}
           <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1713,22 +1731,40 @@ export default function DashboardPage() {
           </div>
 
           {/* ยอดเงินโอนจริง & จำนวนเรื่องที่โอนแล้ว */}
-          <div style={{
-            padding: '16px',
-            borderRadius: '10px',
-            background: 'rgba(0, 0, 0, 0.35)',
-            border: '1px solid var(--border-glass)',
-            marginBottom: '16px'
-          }}>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>ยอดเงินโอนเข้าบัญชีทายาทแล้ว (เสี่ยงภัย):</div>
-            <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--gold-primary)', marginTop: '4px' }}>
-              {stats ? stats.highRiskPaidAmount?.toLocaleString('th-TH') : 0} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
-            </div>
-            <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CheckCircle2 size={15} color="var(--gold-primary)" />
-              <span>โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{stats?.highRiskPaidCount ?? 0}</strong> เรื่อง (จากที่ยื่นทั้งหมด {stats?.highRiskClaimCount ?? 0} เรื่อง)</span>
-            </div>
-          </div>
+          {(() => {
+            const usePaidInRange = isDateRangeActive && dateMode === 'report';
+            const displayHighRiskPaidAmt = usePaidInRange
+              ? (stats?.highRiskPaidInRangeAmount ?? stats?.highRiskPaidAmount ?? 0)
+              : (stats?.highRiskPaidAmount ?? 0);
+            const displayHighRiskPaidCnt = usePaidInRange
+              ? (stats?.highRiskPaidInRangeCount ?? stats?.highRiskPaidCount ?? 0)
+              : (stats?.highRiskPaidCount ?? 0);
+            return (
+              <div style={{
+                padding: '16px',
+                borderRadius: '10px',
+                background: 'rgba(0, 0, 0, 0.35)',
+                border: '1px solid var(--border-glass)',
+                marginBottom: '16px'
+              }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  ยอดเงินโอนเข้าบัญชีทายาทแล้ว (เสี่ยงภัย){usePaidInRange ? ' • ตามวันที่โอนเงินในห้วง' : ''}:
+                </div>
+                <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--gold-primary)', marginTop: '4px' }}>
+                  {Number(displayHighRiskPaidAmt || 0).toLocaleString('th-TH')} <span style={{ fontSize: '16px', color: '#fff', fontWeight: 400 }}>บาท</span>
+                </div>
+                <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <CheckCircle2 size={15} color="var(--gold-primary)" />
+                  <span>
+                    โอนเงินแล้ว: <strong style={{ color: '#fff' }}>{displayHighRiskPaidCnt}</strong> เรื่อง
+                    {usePaidInRange
+                      ? ` (ยื่นในห้วงนี้ ${stats?.highRiskClaimCount ?? 0} เรื่อง)`
+                      : ` (จากที่ยื่นทั้งหมด ${stats?.highRiskClaimCount ?? 0} เรื่อง)`}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Progress Bar & Details */}
           <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
