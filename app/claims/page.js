@@ -177,7 +177,8 @@ export default function ClaimsListPage() {
     draft: 0,
     inProgress: 0,
     approved: 0,
-    paid: 0
+    paid: 0,
+    rejected: 0
   });
 
   const fetchAbortRef = useRef(null);
@@ -282,7 +283,8 @@ export default function ClaimsListPage() {
             draft: Number(data.counts.draft || 0),
             inProgress: Number(data.counts.inProgress || 0),
             approved: Number(data.counts.approved || 0),
-            paid: Number(data.counts.paid || 0)
+            paid: Number(data.counts.paid || 0),
+            rejected: Number(data.counts.rejected || 0)
           });
         }
         hasLoadedOnceRef.current = true;
@@ -429,6 +431,7 @@ export default function ClaimsListPage() {
   const inProgressCount = serverCounts.inProgress;
   const approvedCount = serverCounts.approved;
   const paidCount = serverCounts.paid;
+  const rejectedCount = serverCounts.rejected;
 
   // ==========================================
   // CRUD Handlers
@@ -1062,6 +1065,32 @@ export default function ClaimsListPage() {
             </div>
           </div>
           <CheckCircle2 size={22} color="#34d399" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'REJECTED_BY_KSP' ? 'ALL' : 'REJECTED_BY_KSP')}
+          style={{
+            cursor: 'pointer',
+            textAlign: 'left',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: statusFilter === 'REJECTED_BY_KSP' ? 'rgba(239, 68, 68, 0.22)' : 'rgba(255, 255, 255, 0.03)',
+            border: `${statusFilter === 'REJECTED_BY_KSP' ? '1.5px' : '1px'} solid ${statusFilter === 'REJECTED_BY_KSP' ? '#f87171' : 'var(--border-glass)'}`,
+            boxShadow: statusFilter === 'REJECTED_BY_KSP' ? '0 0 0 1px rgba(239, 68, 68, 0.35)' : 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            transition: 'all 0.2s'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '11.5px', color: '#fca5a5', fontWeight: 600 }}>↩️ ตีกลับแก้ไข</div>
+            <div style={{ fontSize: '21px', fontWeight: 800, color: '#f87171' }}>
+              {rejectedCount.toLocaleString('th-TH')} <span style={{ fontSize: '12px', fontWeight: 400 }}>เรื่อง</span>
+            </div>
+          </div>
+          <AlertTriangle size={22} color="#f87171" />
         </button>
       </div>
 

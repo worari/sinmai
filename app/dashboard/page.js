@@ -78,6 +78,7 @@ const WORKFLOW_STAGES = [
       { key: 'SUBMITTED', label: 'รอ กสพ. รับเรื่อง', matcher: (c) => c.status === 'SUBMITTED' },
       { key: 'UNDER_REVIEW', label: 'กสพ. ตรวจเอกสาร', matcher: (c) => c.status === 'UNDER_REVIEW' },
       { key: 'PENDING_APPROVAL', label: 'รอ จก.กพ.ทบ. อนุมัติ', matcher: (c) => c.status === 'PENDING_APPROVAL' },
+      { key: 'APPROVED_INS', label: 'อนุมัติแล้ว/รอ บ.ประกันโอน', matcher: (c) => ['APPROVED', 'INSURANCE_PROCESSING', 'DOC_REQUESTED'].includes(c.status) },
       { key: 'PAID_GROUP', label: 'จ่ายโอนเงินแล้ว', matcher: (c) => c.status === 'PAID' || c.status === 'SK_NOTIFIED' },
       { key: 'REJECTED_BY_KSP', label: 'ตีกลับแก้ไข', matcher: (c) => c.status === 'REJECTED_BY_KSP' }
     ]
