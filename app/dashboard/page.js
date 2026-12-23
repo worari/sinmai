@@ -95,7 +95,7 @@ const WORKFLOW_STAGES = [
     borderColor: 'rgba(245, 158, 11, 0.35)',
     activeBorder: '#fbbf24',
     activeShadow: '0 0 0 2px rgba(245, 158, 11, 0.45), 0 12px 28px rgba(245, 158, 11, 0.22)',
-    footerNote: 'อยู่ระหว่างตรวจหลักฐาน 10 รายการและดำเนินการ',
+    footerNote: 'อยู่ระหว่างตรวจหลักฐาน 12 รายการและดำเนินการ',
     statKey: 'inProgressCount',
     matcher: (c) => ['SUBMITTED', 'UNDER_REVIEW', 'PENDING_APPROVAL', 'APPROVED', 'INSURANCE_PROCESSING', 'DOC_REQUESTED'].includes(c.status),
     subFilters: [
@@ -187,6 +187,7 @@ export default function DashboardPage() {
   const [selectedFiscalYear, setSelectedFiscalYear] = useState('LATEST');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [dateMode, setDateMode] = useState('activity'); // 'activity' | 'report' | 'paid'
   const [claimsPage, setClaimsPage] = useState(1);
   const [statModalType, setStatModalType] = useState(null); // null | 'cause' | 'personnel'
   const [statModalSearch, setStatModalSearch] = useState('');
@@ -200,6 +201,7 @@ export default function DashboardPage() {
   const selectedFiscalYearRef = useRef('LATEST');
   const startDateRef = useRef('');
   const endDateRef = useRef('');
+  const dateModeRef = useRef('activity');
   const workflowPanelRef = useRef(null);
 
   useEffect(() => {
@@ -213,6 +215,10 @@ export default function DashboardPage() {
   useEffect(() => {
     endDateRef.current = endDate;
   }, [endDate]);
+
+  useEffect(() => {
+    dateModeRef.current = dateMode;
+  }, [dateMode]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -260,10 +266,12 @@ export default function DashboardPage() {
       const fy = selectedFiscalYearRef.current;
       const sd = startDateRef.current;
       const ed = endDateRef.current;
+      const dm = dateModeRef.current;
       const params = new URLSearchParams();
       if (fy && fy !== 'LATEST') params.set('fiscalYear', String(fy));
       if (sd) params.set('startDate', sd);
       if (ed) params.set('endDate', ed);
+      if (sd || ed) params.set('dateMode', dm || 'activity');
       const targetUrl = `/api/stats${params.toString() ? `?${params.toString()}` : ''}`;
       try {
         const res = await fetch(targetUrl, { cache: 'no-store', credentials: 'include' }).then((r) => r.json());
@@ -320,7 +328,8 @@ export default function DashboardPage() {
     fy = selectedFiscalYear,
     sd = startDate,
     ed = endDate,
-    skipClaimsFetch = false
+    skipClaimsFetch = false,
+    dm = dateMode
   ) => {
     try {
       let activeUser = user;
@@ -337,6 +346,7 @@ export default function DashboardPage() {
       if (fy && fy !== 'LATEST') statsParams.set('fiscalYear', String(fy));
       if (sd) statsParams.set('startDate', sd);
       if (ed) statsParams.set('endDate', ed);
+      if (sd || ed) statsParams.set('dateMode', dm || 'activity');
       const statsUrl = `/api/stats${statsParams.toString() ? `?${statsParams.toString()}` : ''}`;
 
       if (skipClaimsFetch) {
@@ -386,14 +396,16 @@ export default function DashboardPage() {
     loadDashboardData(currentUser, fy, '', '', true);
   };
 
-  const handleDateRangeChange = (nextStart, nextEnd) => {
+  const handleDateRangeChange = (nextStart, nextEnd, nextMode = dateMode) => {
     setStartDate(nextStart);
     setEndDate(nextEnd);
+    setDateMode(nextMode);
     startDateRef.current = nextStart;
     endDateRef.current = nextEnd;
+    dateModeRef.current = nextMode;
     setWorkflowPage(1);
     setClaimsPage(1);
-    loadDashboardData(currentUser, selectedFiscalYear, nextStart, nextEnd, true);
+    loadDashboardData(currentUser, selectedFiscalYear, nextStart, nextEnd, true, nextMode);
   };
 
   const handleClearDateRange = () => {
@@ -439,25 +451,66 @@ export default function DashboardPage() {
 
   // กรองรายการคำร้องตามช่วงวันที่ (หากระบุ) หรือตามปีงบประมาณล่าสุดที่เลือก และไม่นับ DRAFT
   const fiscalScopedClaims = useMemo(() => {
+    const toDateKey = (raw) => {
+      if (!raw) return '';
+      if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+        return raw.trim();
+      }
+      if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+        const d = new Date(raw);
+        if (!isNaN(d.getTime())) {
+          const bkk = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+          return bkk.toISOString().slice(0, 10);
+        }
+        return raw.slice(0, 10);
+      }
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return '';
+      const bkk = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+      return bkk.toISOString().slice(0, 10);
+    };
+
+    const isKeyInRange = (dk) => {
+      if (!dk) return false;
+      if (startDate && dk < startDate) return false;
+      if (endDate && dk > endDate) return false;
+      return true;
+    };
+
+    const getPaidDateKeys = (c) => {
+      const keys = [];
+      const add = (val) => {
+        const k = toDateKey(val);
+        if (k) keys.push(k);
+      };
+      add(c.transferDetails?.transferDate);
+      add(c.paymentDetails?.transferDate);
+      if (Array.isArray(c.paymentDetails?.transfers)) {
+        c.paymentDetails.transfers.forEach((t) => add(t?.transferDate));
+      }
+      add(c.paidAt);
+      return keys;
+    };
+
     return recentClaims.filter((c) => {
       if (c.status === 'DRAFT') return false;
       if (startDate || endDate) {
-        const raw = c.reportDate || c.createdAt;
-        if (!raw) return false;
-        const dk = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)
-          ? raw.slice(0, 10)
-          : (() => {
-              const d = new Date(raw);
-              return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
-            })();
-        if (!dk) return false;
-        if (startDate && dk < startDate) return false;
-        if (endDate && dk > endDate) return false;
-        return true;
+        if (dateMode === 'report') {
+          return isKeyInRange(toDateKey(c.reportDate || c.createdAt));
+        }
+        if (dateMode === 'paid') {
+          const isPaidClaim = c.status === 'PAID' || c.status === 'SK_NOTIFIED';
+          if (!isPaidClaim) return false;
+          return getPaidDateKeys(c).some(isKeyInRange);
+        }
+        if (isKeyInRange(toDateKey(c.reportDate || c.createdAt))) return true;
+        if (isKeyInRange(toDateKey(c.approvalDocument?.approvedDate))) return true;
+        if (getPaidDateKeys(c).some(isKeyInRange)) return true;
+        return false;
       }
       return getFiscalYear(c.reportDate || c.createdAt) === Number(effectiveFiscalYear);
     });
-  }, [recentClaims, effectiveFiscalYear, startDate, endDate]);
+  }, [recentClaims, effectiveFiscalYear, startDate, endDate, dateMode]);
 
   // ข้อมูล Workflow Stage ที่ถูกคลิกเลือก
   const activeWorkflowStage = useMemo(
@@ -787,16 +840,29 @@ export default function DashboardPage() {
               style={{ width: 'auto', minWidth: '145px', padding: '5px 10px', fontSize: '12.5px', background: 'rgba(4, 20, 23, 0.95)', borderColor: endDate ? 'var(--cyan-accent)' : 'var(--border-subtle)', color: '#fff' }}
             />
             {isDateRangeActive && (
-              <button
-                type="button"
-                onClick={handleClearDateRange}
-                className="btn btn-secondary btn-sm"
-                style={{ padding: '5px 10px', fontSize: '12px', color: '#fca5a5', borderColor: 'rgba(239, 68, 68, 0.4)' }}
-                title="ล้างช่วงวันที่และกลับไปแสดงยอดปีงบประมาณ"
-              >
-                <X size={13} />
-                <span>ล้างช่วงวันที่</span>
-              </button>
+              <>
+                <select
+                  className="form-select"
+                  value={dateMode}
+                  onChange={(e) => handleDateRangeChange(startDate, endDate, e.target.value)}
+                  title="เลือกเกณฑ์วันที่ใช้กรองข้อมูล"
+                  style={{ width: 'auto', minWidth: '185px', padding: '5px 10px', fontSize: '12px', background: 'rgba(4, 20, 23, 0.95)', borderColor: 'var(--cyan-accent)', color: '#fff' }}
+                >
+                  <option value="activity">ทุกกิจกรรม (รายงาน/อนุมัติ/โอนเงิน)</option>
+                  <option value="paid">เฉพาะวันที่โอนเงิน</option>
+                  <option value="report">เฉพาะวันที่รายงานเรื่อง</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleClearDateRange}
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '5px 10px', fontSize: '12px', color: '#fca5a5', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                  title="ล้างช่วงวันที่และกลับไปแสดงยอดปีงบประมาณ"
+                >
+                  <X size={13} />
+                  <span>ล้างช่วงวันที่</span>
+                </button>
+              </>
             )}
           </div>
 
