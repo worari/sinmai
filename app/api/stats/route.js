@@ -15,8 +15,8 @@ export async function GET(request) {
     const periodType = searchParams.get('periodType') || 'fiscal';
     const startDate = (searchParams.get('startDate') || '').trim() || null;
     const endDate = (searchParams.get('endDate') || '').trim() || null;
-    const rawDateMode = (searchParams.get('dateMode') || 'activity').trim();
-    const dateMode = ['activity', 'report', 'paid'].includes(rawDateMode) ? rawDateMode : 'activity';
+    const rawDateMode = (searchParams.get('dateMode') || 'report').trim();
+    const dateMode = ['activity', 'report', 'paid'].includes(rawDateMode) ? rawDateMode : 'report';
     const compareYearsParam = searchParams.get('compareYears');
     const compareYears = compareYearsParam
       ? compareYearsParam.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n))

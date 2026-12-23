@@ -188,7 +188,7 @@ export default function DashboardPage() {
   const [selectedFiscalYear, setSelectedFiscalYear] = useState('LATEST');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [dateMode, setDateMode] = useState('activity'); // 'activity' | 'report' | 'paid'
+  const [dateMode, setDateMode] = useState('report'); // 'report' | 'paid' | 'activity'
   const [claimsPage, setClaimsPage] = useState(1);
   const [statModalType, setStatModalType] = useState(null); // null | 'cause' | 'personnel'
   const [statModalSearch, setStatModalSearch] = useState('');
@@ -202,7 +202,7 @@ export default function DashboardPage() {
   const selectedFiscalYearRef = useRef('LATEST');
   const startDateRef = useRef('');
   const endDateRef = useRef('');
-  const dateModeRef = useRef('activity');
+  const dateModeRef = useRef('report');
   const workflowPanelRef = useRef(null);
 
   useEffect(() => {
@@ -272,7 +272,7 @@ export default function DashboardPage() {
       if (fy && fy !== 'LATEST') params.set('fiscalYear', String(fy));
       if (sd) params.set('startDate', sd);
       if (ed) params.set('endDate', ed);
-      if (sd || ed) params.set('dateMode', dm || 'activity');
+      if (sd || ed) params.set('dateMode', dm || 'report');
       const targetUrl = `/api/stats${params.toString() ? `?${params.toString()}` : ''}`;
       try {
         const res = await fetch(targetUrl, { cache: 'no-store', credentials: 'include' }).then((r) => r.json());
@@ -347,7 +347,7 @@ export default function DashboardPage() {
       if (fy && fy !== 'LATEST') statsParams.set('fiscalYear', String(fy));
       if (sd) statsParams.set('startDate', sd);
       if (ed) statsParams.set('endDate', ed);
-      if (sd || ed) statsParams.set('dateMode', dm || 'activity');
+      if (sd || ed) statsParams.set('dateMode', dm || 'report');
       const statsUrl = `/api/stats${statsParams.toString() ? `?${statsParams.toString()}` : ''}`;
 
       if (skipClaimsFetch) {
@@ -847,11 +847,11 @@ export default function DashboardPage() {
                   value={dateMode}
                   onChange={(e) => handleDateRangeChange(startDate, endDate, e.target.value)}
                   title="เลือกเกณฑ์วันที่ใช้กรองข้อมูล"
-                  style={{ width: 'auto', minWidth: '185px', padding: '5px 10px', fontSize: '12px', background: 'rgba(4, 20, 23, 0.95)', borderColor: 'var(--cyan-accent)', color: '#fff' }}
+                  style={{ width: 'auto', minWidth: '210px', padding: '5px 10px', fontSize: '12px', background: 'rgba(4, 20, 23, 0.95)', borderColor: 'var(--cyan-accent)', color: '#fff' }}
                 >
-                  <option value="activity">ทุกกิจกรรม (รายงาน/อนุมัติ/โอนเงิน)</option>
-                  <option value="paid">เฉพาะวันที่โอนเงิน</option>
-                  <option value="report">เฉพาะวันที่รายงานเรื่อง</option>
+                  <option value="report">ตามวันที่รายงานเรื่อง (มาตรฐาน)</option>
+                  <option value="paid">ตามวันที่โอนเงินจริง</option>
+                  <option value="activity">รวมทุกกิจกรรม (รายงาน/อนุมัติ/โอนเงิน)</option>
                 </select>
                 <button
                   type="button"
@@ -1017,9 +1017,36 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '10px' }}>
-            โอนเข้าบัญชีทายาทโดย บ.ประกันภัย
-          </div>
+          {isDateRangeActive && dateMode === 'report' && (stats?.paidInRangeCount || 0) > (stats?.paidClaimsCount || 0) ? (
+            <button
+              type="button"
+              onClick={() => {
+                handleDateRangeChange(startDate, endDate, 'paid');
+                setSelectedWorkflowKey('PAID');
+                setWorkflowSubStatus('ALL');
+              }}
+              style={{
+                marginTop: '10px',
+                padding: '6px 9px',
+                borderRadius: '7px',
+                background: 'rgba(16, 185, 129, 0.14)',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                color: '#6ee7b7',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                textAlign: 'left',
+                cursor: 'pointer',
+                width: '100%'
+              }}
+              title="คลิกเพื่อสลับเป็นโหมดตามวันที่โอนเงินจริง"
+            >
+              โอนจริงในห้วง (รวมเคสยื่นก่อนหน้า): <strong>{stats.paidInRangeCount} เรื่อง</strong> ({Number(stats.paidInRangeAmount || 0).toLocaleString('th-TH')} บ.) → ดูรายการ
+            </button>
+          ) : (
+            <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '10px' }}>
+              โอนเข้าบัญชีทายาทโดย บ.ประกันภัย
+            </div>
+          )}
         </div>
 
         {/* Card 4: เรื่องค้างดำเนินการ & SLA */}
